@@ -39,9 +39,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lets the user pick the workday type of a single alarm. Choosing one of the first four options
- * saves the selection immediately. Choosing "shift rotation" saves the shift type and opens the
- * shift schedule editor ({@link ShiftScheduleActivity}).
+ * Lets the user pick the workday type of a single alarm and whether it also rings on legal
+ * holidays. Changes are staged on the page and written only when the user taps Save at the bottom.
+ * Choosing "shift rotation" and saving then opens the shift schedule editor
+ * ({@link ShiftScheduleActivity}).
  */
 public final class WorkdayTypeActivity extends FragmentActivity {
 
@@ -79,11 +80,17 @@ public final class WorkdayTypeActivity extends FragmentActivity {
     private static final int REQUEST_SHIFT_SCHEDULE = 1001;
 
     private long mAlarmId = Alarm.INVALID_ID;
-    private Alarm mAlarm;
+    private boolean mHasAlarm;
     private final List<RadioButton> mRadios = new ArrayList<>(OPTIONS.length);
 
+    /** Staged selections; written to the alarm only when Save is tapped. */
+    private int mSelectedType = WorkdayType.NONE;
+    private boolean mRingOnHoliday;
+    /** Whether the shift option was tapped on this page, so Save should open its editor. */
+    private boolean mShiftChosen;
+
     /**
-     * The "ring on legal holidays" row below the options. It applies to every workday type,
+     * The "ring on legal holidays" row in the Customize card. It applies to every workday type,
      * including shift rotation, where it turns the alarm into one that rings on the legal
      * holidays that are otherwise days off.
      */
@@ -111,33 +118,43 @@ public final class WorkdayTypeActivity extends FragmentActivity {
 
         final View toolbar = findViewById(R.id.workday_type_toolbar);
         findViewById(R.id.workday_type_back).setOnClickListener(v -> finish());
+        findViewById(R.id.workday_type_save).setOnClickListener(v -> onSave());
         EdgeToEdgeUtils.applyHorizontalInsets(findViewById(android.R.id.content));
         EdgeToEdgeUtils.applyTopInsets(toolbar);
-        EdgeToEdgeUtils.applyBottomInsets(findViewById(R.id.workday_type_scroll));
+        EdgeToEdgeUtils.applyBottomInsets(findViewById(R.id.workday_type_bottom));
 
         mAlarmId = getIntent().getLongExtra(EXTRA_ALARM_ID, Alarm.INVALID_ID);
 
-        final LinearLayout list = findViewById(R.id.workday_type_list);
         final LayoutInflater inflater = getLayoutInflater();
+        final LinearLayout list = findViewById(R.id.workday_type_list);
         for (final Option option : OPTIONS) {
             final View row = inflater.inflate(R.layout.workday_type_option, list, false);
             ((TextView) row.findViewById(R.id.workday_option_title)).setText(option.mTitle);
             ((TextView) row.findViewById(R.id.workday_option_summary)).setText(option.mSummary);
-            final RadioButton radio = row.findViewById(R.id.workday_option_radio);
-            mRadios.add(radio);
+            mRadios.add(row.findViewById(R.id.workday_option_radio));
             row.setOnClickListener(v -> onOptionSelected(option.mType));
             list.addView(row);
         }
 
         // The holiday ring option belongs to the workday configuration as a whole, so it sits
-        // below all five options - after "shift rotation" too, since it also refines a shift
-        // alarm (ringing on holidays that the rotation treats as rest days).
-        final View holidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, list, false);
-        mRingOnHolidayRow = holidayRow;
-        mRingOnHolidaySwitch = holidayRow.findViewById(R.id.workday_ring_on_holiday_switch);
-        holidayRow.findViewById(R.id.workday_ring_on_holiday_row)
-                .setOnClickListener(v -> onRingOnHolidayToggled());
-        list.addView(holidayRow);
+        // in its own card below all five options - after "shift rotation" too, since it also
+        // refines a shift alarm (ringing on holidays that the rotation treats as rest days).
+        final LinearLayout customizeList = findViewById(R.id.workday_type_customize_list);
+        mRingOnHolidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, customizeList,
+                false);
+        mRingOnHolidaySwitch = mRingOnHolidayRow.findViewById(R.id.workday_ring_on_holiday_switch);
+        mRingOnHolidayRow.setOnClickListener(v -> onRingOnHolidayToggled());
+        customizeList.addView(mRingOnHolidayRow);
+
+        // Stage the stored configuration once; nothing is written until Save.
+        final Alarm alarm = mAlarmId == Alarm.INVALID_ID
+                ? null : Alarm.getAlarm(getContentResolver(), mAlarmId);
+        mHasAlarm = alarm != null;
+        if (alarm != null) {
+            mSelectedType = alarm.workdayType;
+            mRingOnHoliday = alarm.ringOnHoliday;
+        }
+        refreshSelection();
     }
 
     @Override
@@ -150,71 +167,68 @@ public final class WorkdayTypeActivity extends FragmentActivity {
         }
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        // Reload the alarm so the selection reflects the latest stored configuration (e.g. after
-        // returning from the shift schedule editor).
-        mAlarm = mAlarmId == Alarm.INVALID_ID ? null : Alarm.getAlarm(getContentResolver(), mAlarmId);
-        refreshSelection();
-    }
-
     private void refreshSelection() {
-        final int selected = mAlarm == null ? WorkdayType.NONE : mAlarm.workdayType;
         for (int i = 0; i < OPTIONS.length; i++) {
-            mRadios.get(i).setChecked(OPTIONS[i].mType == selected);
+            mRadios.get(i).setChecked(OPTIONS[i].mType == mSelectedType);
         }
-        final boolean ringOnHoliday = mAlarm != null && mAlarm.ringOnHoliday;
-        mRingOnHolidaySwitch.setChecked(ringOnHoliday);
+        mRingOnHolidaySwitch.setChecked(mRingOnHoliday);
         // Without a workday type there is no holiday policy to override: holidays already ring
         // exactly like any other day. The row stays visible but cannot be changed.
-        final boolean enabled = mAlarm != null && selected != WorkdayType.NONE;
+        final boolean enabled = mHasAlarm && mSelectedType != WorkdayType.NONE;
         mRingOnHolidayRow.setEnabled(enabled);
         mRingOnHolidayRow.setAlpha(enabled ? 1f : 0.5f);
         mRingOnHolidaySwitch.setEnabled(enabled);
     }
 
     private void onRingOnHolidayToggled() {
-        if (mAlarm == null || mAlarm.workdayType == WorkdayType.NONE) {
+        if (!mHasAlarm || mSelectedType == WorkdayType.NONE) {
             return;
         }
-        mAlarm.ringOnHoliday = !mAlarm.ringOnHoliday;
-        mRingOnHolidaySwitch.setChecked(mAlarm.ringOnHoliday);
-        saveAlarm();
+        mRingOnHoliday = !mRingOnHoliday;
+        refreshSelection();
     }
 
     private void onOptionSelected(int type) {
-        if (mAlarm == null) {
+        if (!mHasAlarm) {
             return;
         }
         if (type == WorkdayType.SHIFT) {
-            if (mAlarm.workdayType != WorkdayType.SHIFT) {
-                mAlarm.workdayType = WorkdayType.SHIFT;
-                saveAlarm();
-            }
-            startActivityForResult(ShiftScheduleActivity.createIntent(this, mAlarm.id),
-                    REQUEST_SHIFT_SCHEDULE);
-            return;
+            mShiftChosen = true;
         }
-        if (mAlarm.workdayType == type) {
-            // Re-selecting the current option simply closes the page.
+        mSelectedType = type;
+        refreshSelection();
+    }
+
+    /** Persists the staged selections, then either closes the page or opens the shift editor. */
+    private void onSave() {
+        if (!mHasAlarm) {
             finish();
             return;
         }
-        // Keep the holiday choice meaningful when switching between types; it is a property
-        // of the alarm, not of one type.
-        mAlarm.workdayType = type;
-        saveAlarm();
-        finish();
-    }
+        final int type = mSelectedType;
+        // The holiday override only means something when a workday type is set.
+        final boolean ringOnHoliday = mRingOnHoliday && type != WorkdayType.NONE;
+        final boolean openShiftEditor = type == WorkdayType.SHIFT && mShiftChosen;
 
-    /** Persists the workday type and re-schedules the alarm on a background thread. */
-    private void saveAlarm() {
         final Context appContext = getApplicationContext();
-        final Alarm alarm = mAlarm;
+        final long alarmId = mAlarmId;
         AsyncHandler.post(() -> {
+            // Reload so fields owned by other screens (e.g. the alarm time) are not overwritten.
+            final Alarm alarm = Alarm.getAlarm(appContext.getContentResolver(), alarmId);
+            if (alarm == null) {
+                return;
+            }
+            alarm.workdayType = type;
+            alarm.ringOnHoliday = ringOnHoliday;
             Alarm.updateAlarm(appContext.getContentResolver(), alarm);
             WorkdayAlarmScheduler.rescheduleAlarm(appContext, alarm);
         });
+
+        if (openShiftEditor) {
+            startActivityForResult(ShiftScheduleActivity.createIntent(this, alarmId),
+                    REQUEST_SHIFT_SCHEDULE);
+        } else {
+            finish();
+        }
     }
 }
