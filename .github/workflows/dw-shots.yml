@@ -43,6 +43,10 @@ jobs:
           api-level: 35
           target: google_apis_playstore
           arch: x86_64
+          # uiautomator cannot settle while the Google apps animate, so the capture
+          # runs on a larger screen where every list row is on-screen at once and
+          # needs no scrolling.
+          profile: pixel_7
           # Play images refuse to boot with -writable-system / adb root; keep the
           # plain options. Screenshots do not need audio.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none

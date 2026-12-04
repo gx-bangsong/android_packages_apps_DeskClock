@@ -67,6 +67,15 @@ dump_texts() { # <slug>
 
 tap_text() { python3 "$UI" tap --contains "$1" --timeout 6 --no-scroll; }
 
+# Coordinate taps, used when uiautomator cannot produce a dump at all.
+tap_xy() { adb shell input tap "$1" "$2" >/dev/null 2>&1; }
+scroll_to_bottom() {
+    for _ in $(seq 1 "${2:-8}"); do
+        adb shell input swipe 540 "${1:-1800}" 540 420 200
+        sleep 1
+    done
+}
+
 # Digital Wellbeing may show a one-time consent/onboarding page.
 dismiss_onboarding() {
     local label
@@ -84,7 +93,7 @@ sleep 5
 shot "system_settings"
 dump_texts "system_settings"
 
-if tap_text "Search settings"; then
+if tap_text "Search settings" || tap_text "search_bar" || tap_xy 540 600; then
     sleep 3
     adb shell input text "bedtime" >/dev/null 2>&1 || true
     sleep 4
@@ -101,10 +110,7 @@ fi
 # Fallback: the Digital Wellbeing dashboard reached from the settings list.
 if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; then
     note "search did not land on bedtime mode; scrolling the settings list"
-    for _ in 1 2 3 4 5 6; do
-        adb shell input swipe 360 1100 360 500 250
-        sleep 1
-    done
+    scroll_to_bottom 2000 12
     tap_text "Digital Wellbeing" || true
     sleep 6
     dismiss_onboarding
