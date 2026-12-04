@@ -53,36 +53,70 @@ grep -iE "Activity|bedtime" "$DW_DUMP" | head -40 || true
 # 1. Home screen, for orientation.
 shot "home"
 
-# 2. Bedtime mode. The package resolver table exposes a dedicated entry point,
-#    which is far more reliable than tapping through the launcher or Settings.
+# 2. Bedtime mode, reached through the Settings search box: more reliable than
+#    scrolling the settings list, and it works with any label the build uses.
 dump_texts() { # <slug>
     adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed -n '/<?xml/,$p' \
         | grep -oE 'text="[^"]+"' | sed 's/text="//;s/"$//' | grep -v '^$' | head -40 \
         > "$OUT/$1.txt" 2>/dev/null || true
-    echo "texts: $(tr '\n' '|' < "$OUT/$1.txt" 2>/dev/null)"
+    echo "texts($1): $(tr '\n' '|' < "$OUT/$1.txt" 2>/dev/null)"
 }
 
-note "opening bedtime settings"
-adb shell am start -a android.settings.BEDTIME_SETTINGS >/dev/null 2>&1 || true
-sleep 8
-shot "bedtime_mode"
-dump_texts "bedtime_mode"
+tap_text() { python3 "$UI" tap --contains "$1" --timeout 6 --no-scroll; }
 
-# 3. Fallbacks if the action did not resolve: the two activities that host it.
+# Digital Wellbeing may show a one-time consent/onboarding page.
+dismiss_onboarding() {
+    local label
+    for label in "Get started" "Next" "Continue" "I agree" "Allow" "Got it" "Turn on"; do
+        if tap_text "$label"; then
+            note "dismissed onboarding step \"$label\""
+            sleep 3
+        fi
+    done
+}
+
+note "opening Settings and searching for bedtime"
+adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
+sleep 5
+shot "system_settings"
+dump_texts "system_settings"
+
+if tap_text "Search settings"; then
+    sleep 3
+    adb shell input text "bedtime" >/dev/null 2>&1 || true
+    sleep 4
+    shot "settings_search"
+    dump_texts "settings_search"
+    # The top result is the bedtime settings entry.
+    tap_text "Bedtime" || true
+    sleep 8
+    dismiss_onboarding
+    shot "bedtime_mode"
+    dump_texts "bedtime_mode"
+fi
+
+# Fallback: the Digital Wellbeing dashboard reached from the settings list.
 if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; then
-    note "falling back to WindDownEntryActivity"
-    adb shell am start -n com.google.android.apps.wellbeing/.winddown.ui.WindDownEntryActivity \
-        >/dev/null 2>&1 || true
+    note "search did not land on bedtime mode; scrolling the settings list"
+    for _ in 1 2 3 4 5 6; do
+        adb shell input swipe 360 1100 360 500 250
+        sleep 1
+    done
+    tap_text "Digital Wellbeing" || true
+    sleep 6
+    dismiss_onboarding
+    shot "digital_wellbeing"
+    dump_texts "digital_wellbeing"
+    tap_text "Bedtime" || true
     sleep 6
     shot "bedtime_mode_fallback"
     dump_texts "bedtime_mode_fallback"
 fi
 
-# 4. The schedule editor: the start/end times and weekday selector are the part
-#    that is a reference for workday alarm settings. Labels vary by version, so
-#    try the likely ones in order.
+# 3. The schedule editor: the start/end times and weekday selector are the part
+#    that is a reference for workday alarm settings.
 for label in "Based on schedule" "Schedule" "Bedtime routine" "Custom"; do
-    if python3 "$UI" tap --contains "$label" --timeout 6 --no-scroll; then
+    if tap_text "$label"; then
         note "opened schedule via \"$label\""
         sleep 5
         shot "bedtime_schedule"
@@ -90,20 +124,6 @@ for label in "Based on schedule" "Schedule" "Bedtime routine" "Custom"; do
         break
     fi
 done
-
-# 5. The same screen reached through Settings, which is how most users get there.
-note "opening Settings > Digital Wellbeing"
-adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
-sleep 4
-shot "system_settings"
-if python3 "$UI" tap --contains "Digital Wellbeing" --timeout 10; then
-    sleep 4
-    shot "settings_digital_wellbeing"
-    if python3 "$UI" tap --contains "Bedtime" --timeout 10; then
-        sleep 4
-        shot "settings_bedtime_mode"
-    fi
-fi
 
 echo "=== captured $(ls "$OUT"/*.png 2>/dev/null | wc -l) screenshots in $OUT ==="
 ls -l "$OUT" || true
