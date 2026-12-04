@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
-"""Tiny uiautomator-based UI driver used by scripts/alarm-test/run.sh.
+"""Tiny uiautomator-based UI driver and layout auditor used by scripts/alarm-test/run.sh.
 
-Only the standard library is used. Every command retries with scrolling until
-its timeout, so slow redraws and off-screen items do not fail a scenario.
+Only the standard library is used. Every selector command retries with optional
+scrolling until its timeout, so slow redraws and off-screen items do not fail a
+scenario.
 
 Usage:
     ui.py tap    [--text T | --contains T | --rid R | --desc D] [--timeout S] [--no-scroll]
     ui.py exists [--text T | --contains T | --rid R | --desc D] [--timeout S] [--no-scroll]
-
-Selectors match the FIRST node in the uiautomator dump:
-    --text T     node attribute text == T
-    --contains T node attribute text contains T
-    --rid R      resource-id ends with "/R" (package prefix ignored)
-    --desc D     content-desc == D
-
-tap    exits 0 when a node was tapped, 1 on timeout.
-exists exits 0 when a node is present, 1 on timeout.
+    ui.py absent [--text T | --contains T | --rid R | --desc D] [--timeout S]
+    ui.py texts
+    ui.py audit-workday [--expect-holiday true|false]
+    ui.py audit-shift
 """
 
 import argparse
@@ -54,8 +50,7 @@ def dump_xml_anywhere():
     idx = out.find("<?xml")
     if idx >= 0:
         return out[idx:]
-    import re as _re
-    match = _re.search(r"dumped to:?\s*(\S+\.xml)", out)
+    match = re.search(r"dumped to:?\s*(\S+\.xml)", out)
     if match:
         return sh("adb", "exec-out", "cat", match.group(1), timeout=DUMP_TIMEOUT)
     return ""
@@ -71,11 +66,21 @@ def dump_xml():
     if idx >= 0:
         return out[idx:]
     sh("adb", "shell", "uiautomator", "dump", "/data/local/tmp/alarm-test-ui.xml",
-           timeout=DUMP_TIMEOUT)
+       timeout=DUMP_TIMEOUT)
     out = sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml")
     if "<?xml" in out:
         return out
     return dump_xml_anywhere()
+
+
+def parse_bounds(node):
+    match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not match:
+        return None
+    x1, y1, x2, y2 = (int(v) for v in match.groups())
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return x1, y1, x2, y2
 
 
 def find_nodes(xml, args):
@@ -101,19 +106,35 @@ def find_nodes(xml, args):
     return hits
 
 
+def find_by_rid(root, rid_suffix):
+    hits = []
+    for node in root.iter("node"):
+        rid = node.get("resource-id") or ""
+        if rid == rid_suffix or rid.endswith("/" + rid_suffix):
+            hits.append(node)
+    return hits
+
+
 def center(node):
-    match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
-    if not match:
+    b = parse_bounds(node)
+    if not b:
         return None
-    x1, y1, x2, y2 = (int(v) for v in match.groups())
-    if x2 <= x1 or y2 <= y1:
-        return None
+    x1, y1, x2, y2 = b
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def get_screen_size():
+    out = sh("adb", "shell", "wm", "size", timeout=10)
+    match = re.search(r"(\d+)x(\d+)", out)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    return SCREEN_W, SCREEN_H
+
+
 def scroll():
-    sh("adb", "shell", "input", "swipe", str(SCREEN_W // 2), str(int(SCREEN_H * 0.78)),
-       str(SCREEN_W // 2), str(int(SCREEN_H * 0.22)), "300")
+    w, h = get_screen_size()
+    sh("adb", "shell", "input", "swipe", str(w // 2), str(int(h * 0.78)),
+       str(w // 2), str(int(h * 0.22)), "300")
 
 
 def wait_node(args):
@@ -129,10 +150,158 @@ def wait_node(args):
     return None
 
 
+def wait_absent(args):
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        xml = dump_xml()
+        if xml and not find_nodes(xml, args):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def cmd_texts():
+    """Print visible texts for diagnostics (used on UI failures)."""
+    nodes = []
+    try:
+        root = ET.fromstring(dump_xml())
+        for node in root.iter("node"):
+            text = node.get("text") or ""
+            desc = node.get("content-desc") or ""
+            rid = (node.get("resource-id") or "").split("/")[-1]
+            if text or desc or rid:
+                nodes.append(f"{text!r}/{desc!r}/{rid}@{node.get('bounds', '')}")
+    except ET.ParseError:
+        pass
+    for line in nodes[:40]:
+        print(line)
+    return 0
+
+
+def root_screen_bounds(root):
+    for node in root.iter("node"):
+        b = parse_bounds(node)
+        if b:
+            return b[2], b[3]
+    return SCREEN_W, SCREEN_H
+
+
+def require_node(root, rid, errors, screen_w, screen_h):
+    hits = find_by_rid(root, rid)
+    if not hits:
+        errors.append(f"missing view {rid}")
+        return None, None
+    b = parse_bounds(hits[0])
+    if not b:
+        errors.append(f"view {rid} has empty bounds: {hits[0].get('bounds')}")
+        return hits[0], None
+    x1, y1, x2, y2 = b
+    if x1 < 0 or y1 < 0 or x2 > screen_w or y2 > screen_h:
+        errors.append(f"view {rid} bounds {b} outside screen {screen_w}x{screen_h}")
+    return hits[0], b
+
+
+def cmd_audit_workday(expect_holiday):
+    xml = dump_xml()
+    if not xml:
+        print("audit-workday: empty uiautomator dump", file=sys.stderr)
+        return 1
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as e:
+        print(f"audit-workday: XML parse error: {e}", file=sys.stderr)
+        return 1
+
+    screen_w, screen_h = root_screen_bounds(root)
+    errors = []
+
+    _, toolbar_b = require_node(root, "workday_type_toolbar", errors, screen_w, screen_h)
+    require_node(root, "workday_type_back", errors, screen_w, screen_h)
+    title_node, _ = require_node(root, "workday_type_toolbar_title", errors, screen_w, screen_h)
+    scroll_node, scroll_b = require_node(root, "workday_type_scroll", errors, screen_w, screen_h)
+    _, card_b = require_node(root, "workday_type_card", errors, screen_w, screen_h)
+    holiday_row, holiday_b = require_node(
+        root, "workday_ring_on_holiday_row", errors, screen_w, screen_h)
+    holiday_sw, _ = require_node(
+        root, "workday_ring_on_holiday_switch", errors, screen_w, screen_h)
+    _, bottom_b = require_node(root, "workday_type_bottom", errors, screen_w, screen_h)
+    save_btn, save_b = require_node(root, "workday_type_save", errors, screen_w, screen_h)
+
+    radios = find_by_rid(root, "workday_option_radio")
+    if len(radios) != 5:
+        errors.append(f"expected 5 workday_option_radio nodes, found {len(radios)}")
+
+    if toolbar_b and card_b and card_b[1] < toolbar_b[3]:
+        errors.append(f"card top {card_b[1]} overlaps toolbar bottom {toolbar_b[3]}")
+    if scroll_b and bottom_b and scroll_b[3] > bottom_b[1]:
+        errors.append(f"scroll bottom {scroll_b[3]} overlaps bottom bar top {bottom_b[1]}")
+    if save_btn is not None:
+        if save_btn.get("enabled") != "true":
+            errors.append("save button is not enabled")
+        if save_btn.get("clickable") != "true":
+            errors.append("save button is not clickable")
+    if holiday_sw is not None and expect_holiday is not None:
+        checked = holiday_sw.get("checked")
+        if checked != expect_holiday:
+            errors.append(f"expected holiday switch checked={expect_holiday}, got {checked}")
+        if expect_holiday == "true" and any(
+                r.get("enabled") == "true" for r in find_by_rid(root, "workday_option_title")):
+            pass  # Title text keeps enabled=true while clickable row is disabled; check row below.
+    if holiday_row is not None and holiday_row.get("enabled") != "true":
+        errors.append("holiday row is unexpectedly disabled")
+
+    title_txt = title_node.get("text", "") if title_node is not None else ""
+    save_txt = save_btn.get("text", "") if save_btn is not None else ""
+    sw_checked = holiday_sw.get("checked", "?") if holiday_sw is not None else "?"
+    summary = (f"screen={screen_w}x{screen_h} title={title_txt!r} toolbar={toolbar_b} "
+               f"card={card_b} radios={len(radios)} holiday={holiday_b}(checked={sw_checked}) "
+               f"save={save_b}(text={save_txt!r})")
+    if errors:
+        print(f"FAIL {summary}; errors={'; '.join(errors)}", file=sys.stderr)
+        return 1
+    print(f"OK {summary}")
+    return 0
+
+
+def cmd_audit_shift():
+    xml = dump_xml()
+    if not xml:
+        print("audit-shift: empty uiautomator dump", file=sys.stderr)
+        return 1
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as e:
+        print(f"audit-shift: XML parse error: {e}", file=sys.stderr)
+        return 1
+
+    screen_w, screen_h = root_screen_bounds(root)
+    errors = []
+    _, toolbar_b = require_node(root, "shift_toolbar", errors, screen_w, screen_h)
+    cancel_node, cancel_b = require_node(root, "shift_cancel", errors, screen_w, screen_h)
+    done_node, done_b = require_node(root, "shift_done", errors, screen_w, screen_h)
+    require_node(root, "shift_cycle_row", errors, screen_w, screen_h)
+    require_node(root, "shift_start_date_row", errors, screen_w, screen_h)
+    require_node(root, "shift_skip_holiday_switch", errors, screen_w, screen_h)
+    _, days_card_b = require_node(root, "shift_days_card", errors, screen_w, screen_h)
+
+    if cancel_node is not None and cancel_node.get("clickable") != "true":
+        errors.append("shift_cancel is not clickable")
+    if done_node is not None and done_node.get("clickable") != "true":
+        errors.append("shift_done is not clickable")
+
+    summary = (f"screen={screen_w}x{screen_h} toolbar={toolbar_b} "
+               f"cancel={cancel_b} done={done_b} days_card={days_card_b}")
+    if errors:
+        print(f"FAIL {summary}; errors={'; '.join(errors)}", file=sys.stderr)
+        return 1
+    print(f"OK {summary}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("tap", "exists", "texts"):
+    for name in ("tap", "exists", "absent"):
         p = sub.add_parser(name)
         p.add_argument("--text")
         p.add_argument("--contains")
@@ -140,15 +309,29 @@ def main():
         p.add_argument("--desc")
         p.add_argument("--timeout", type=int, default=20)
         p.add_argument("--no-scroll", action="store_true")
+    sub.add_parser("texts")
+    aw = sub.add_parser("audit-workday")
+    aw.add_argument("--expect-holiday", choices=("true", "false"))
+    sub.add_parser("audit-shift")
     args = parser.parse_args()
+
+    if args.command == "texts":
+        return cmd_texts()
+    if args.command == "audit-workday":
+        return cmd_audit_workday(args.expect_holiday)
+    if args.command == "audit-shift":
+        return cmd_audit_shift()
 
     selectors = [args.text, args.contains, args.rid, args.desc]
     if all(v is None for v in selectors):
         print("error: choose a selector (--text/--contains/--rid/--desc)", file=sys.stderr)
         return 2
 
-    if args.command == "texts":
-        return cmd_texts(args)
+    if args.command == "absent":
+        if wait_absent(args):
+            return 0
+        print("absent: selector still present before timeout", file=sys.stderr)
+        return 1
 
     node = wait_node(args)
     if node is None:
@@ -167,22 +350,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-def cmd_texts(args):
-    """Print visible texts for diagnostics (used on UI failures)."""
-    nodes = []
-    try:
-        root = ET.fromstring(dump_xml())
-        for node in root.iter("node"):
-            text = node.get("text") or ""
-            desc = node.get("content-desc") or ""
-            rid = node.get("resource-id") or ""
-            rid = rid.split("/")[-1]
-            if text or desc or rid:
-                nodes.append(f"{text!r}/{desc!r}/{rid}")
-    except ET.ParseError:
-        pass
-    for line in nodes[:30]:
-        print(line)
-    return 0

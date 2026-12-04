@@ -81,6 +81,7 @@ public final class WorkdayTypeActivity extends FragmentActivity {
 
     private long mAlarmId = Alarm.INVALID_ID;
     private boolean mHasAlarm;
+    private boolean mSaving;
     private final List<RadioButton> mRadios = new ArrayList<>(OPTIONS.length);
     private final List<View> mOptionRows = new ArrayList<>(OPTIONS.length);
 
@@ -97,6 +98,7 @@ public final class WorkdayTypeActivity extends FragmentActivity {
      */
     private View mRingOnHolidayRow;
     private MaterialSwitch mRingOnHolidaySwitch;
+    private View mSaveButton;
 
     /**
      * @param context a context
@@ -119,7 +121,8 @@ public final class WorkdayTypeActivity extends FragmentActivity {
 
         final View toolbar = findViewById(R.id.workday_type_toolbar);
         findViewById(R.id.workday_type_back).setOnClickListener(v -> finish());
-        findViewById(R.id.workday_type_save).setOnClickListener(v -> onSave());
+        mSaveButton = findViewById(R.id.workday_type_save);
+        mSaveButton.setOnClickListener(v -> onSave());
         EdgeToEdgeUtils.applyHorizontalInsets(findViewById(android.R.id.content));
         EdgeToEdgeUtils.applyTopInsets(toolbar);
         EdgeToEdgeUtils.applyBottomInsets(findViewById(R.id.workday_type_bottom));
@@ -207,6 +210,12 @@ public final class WorkdayTypeActivity extends FragmentActivity {
             finish();
             return;
         }
+        if (mSaving) {
+            return;
+        }
+        mSaving = true;
+        mSaveButton.setEnabled(false);
+
         final int type = mSelectedType;
         final boolean ringOnHoliday = mRingOnHoliday;
         // Holiday-only alarms ignore the rotation, so there is nothing to configure in the editor.
@@ -216,22 +225,32 @@ public final class WorkdayTypeActivity extends FragmentActivity {
         final Context appContext = getApplicationContext();
         final long alarmId = mAlarmId;
         AsyncHandler.post(() -> {
-            // Reload so fields owned by other screens (e.g. the alarm time) are not overwritten.
-            final Alarm alarm = Alarm.getAlarm(appContext.getContentResolver(), alarmId);
-            if (alarm == null) {
-                return;
+            try {
+                // Reload so fields owned by other screens (e.g. the alarm time) are not overwritten.
+                final Alarm alarm = Alarm.getAlarm(appContext.getContentResolver(), alarmId);
+                if (alarm != null) {
+                    alarm.workdayType = type;
+                    alarm.ringOnHoliday = ringOnHoliday;
+                    Alarm.updateAlarm(appContext.getContentResolver(), alarm);
+                    WorkdayAlarmScheduler.rescheduleAlarm(appContext, alarm);
+                }
+            } finally {
+                // Complete the transition only after the database update has finished so that
+                // ShiftScheduleActivity and AlarmClockFragment always read the committed state.
+                runOnUiThread(() -> {
+                    mSaving = false;
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (openShiftEditor) {
+                        mSaveButton.setEnabled(true);
+                        startActivityForResult(ShiftScheduleActivity.createIntent(this, alarmId),
+                                REQUEST_SHIFT_SCHEDULE);
+                    } else {
+                        finish();
+                    }
+                });
             }
-            alarm.workdayType = type;
-            alarm.ringOnHoliday = ringOnHoliday;
-            Alarm.updateAlarm(appContext.getContentResolver(), alarm);
-            WorkdayAlarmScheduler.rescheduleAlarm(appContext, alarm);
         });
-
-        if (openShiftEditor) {
-            startActivityForResult(ShiftScheduleActivity.createIntent(this, alarmId),
-                    REQUEST_SHIFT_SCHEDULE);
-        } else {
-            finish();
-        }
     }
 }

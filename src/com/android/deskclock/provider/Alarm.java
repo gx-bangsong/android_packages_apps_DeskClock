@@ -30,6 +30,7 @@ import android.os.Parcelable;
 import androidx.annotation.NonNull;
 import androidx.loader.content.CursorLoader;
 
+import com.android.deskclock.LogUtils;
 import com.android.deskclock.R;
 import com.android.deskclock.data.DataModel;
 import com.android.deskclock.data.Weekdays;
@@ -137,8 +138,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
     public static final int INSTANCE_LABEL_INDEX = 17;
     public static final int INSTANCE_VIBRATE_INDEX = 18;
 
-    private static final int COLUMN_COUNT = 16;
-    private static final int ALARM_JOIN_INSTANCE_COLUMN_COUNT = 25;
+    private static final int COLUMN_COUNT = 17;
+    private static final int ALARM_JOIN_INSTANCE_COLUMN_COUNT = 26;
 
     /** The maximum number of days searched for the next valid workday. */
     private static final int MAX_WORKDAY_SEARCH_DAYS = 400;
@@ -428,6 +429,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         shiftCycleDays = p.readInt();
         shiftStartDate = p.readString();
         shiftSkipHoliday = p.readInt() == 1;
+        ringOnHoliday = p.readInt() == 1;
         shiftDaysMask = p.readString();
         shiftTimes = p.readString();
     }
@@ -462,6 +464,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         p.writeInt(shiftCycleDays);
         p.writeString(shiftStartDate);
         p.writeInt(shiftSkipHoliday ? 1 : 0);
+        p.writeInt(ringOnHoliday ? 1 : 0);
         p.writeString(shiftDaysMask);
         p.writeString(shiftTimes);
     }
@@ -555,6 +558,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             final LocalDateTime next = ShiftScheduler.nextAlarmTime(createShiftSchedule(),
                     LocalTime.of(hour, minutes), now, ringOnHoliday,
                     HolidayRepository.getProvider());
+            LogUtils.d("Workday policy resolved shift alarm id=%d ringOnHoliday=%b -> %s",
+                    id, ringOnHoliday, next);
             return next == null ? null : fromLocalDateTime(next, currentTime.getTimeZone());
         }
 
@@ -569,6 +574,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         for (int i = 0; i < MAX_WORKDAY_SEARCH_DAYS; i++) {
             if (WorkdayPolicy.shouldRing(workdayType, toLocalDate(nextInstanceTime),
                     daysOfWeek.getBits(), ringOnHoliday, HolidayRepository.getProvider())) {
+                LogUtils.d("Workday policy resolved alarm id=%d type=%d ringOnHoliday=%b -> %s",
+                        id, workdayType, ringOnHoliday, toLocalDate(nextInstanceTime));
                 return nextInstanceTime;
             }
             nextInstanceTime.add(Calendar.DAY_OF_YEAR, 1);
@@ -579,6 +586,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             nextInstanceTime.set(Calendar.MILLISECOND, 0);
         }
         // Holiday-only with no legal holiday in the search window: there is no firing time.
+        LogUtils.d("Workday policy found no day for alarm id=%d type=%d ringOnHoliday=%b",
+                id, workdayType, ringOnHoliday);
         return ringOnHoliday ? null : nextInstanceTime;
     }
 
@@ -649,6 +658,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
                 ", deleteAfterUse=" + deleteAfterUse +
                 ", increasingVolume=" + increasingVolume +
                 ", workdayType=" + workdayType +
+                ", ringOnHoliday=" + ringOnHoliday +
                 ", shiftCycleDays=" + shiftCycleDays +
                 ", shiftStartDate='" + shiftStartDate + '\'' +
                 ", shiftSkipHoliday=" + shiftSkipHoliday +

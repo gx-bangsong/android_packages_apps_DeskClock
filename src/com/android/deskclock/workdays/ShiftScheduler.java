@@ -69,8 +69,9 @@ public final class ShiftScheduler {
         LocalDate date = now.toLocalDate();
         final int maxIterations = schedule.getCycleDays() * 2 + SEARCH_SAFETY_DAYS;
         for (int i = 0; i < maxIterations; i++) {
-            final int dayIndex = schedule.dayIndexFor(date);
-            final LocalTime dayTime = schedule.getDayTime(dayIndex, alarmTime);
+            final LocalTime dayTime = ringOnHoliday
+                    ? alarmTime
+                    : schedule.getDayTime(schedule.dayIndexFor(date), alarmTime);
             final LocalDateTime candidate = date.atTime(dayTime);
             if (isAfter(candidate, now)
                     && isWorkday(schedule, date, ringOnHoliday, holidays)) {

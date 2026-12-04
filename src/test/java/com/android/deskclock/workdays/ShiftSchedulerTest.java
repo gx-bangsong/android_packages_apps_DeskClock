@@ -245,4 +245,27 @@ public class ShiftSchedulerTest {
         assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), true, HOLIDAYS));
         assertTrue(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), HOLIDAYS));
     }
+
+    @Test
+    public void ringOnHolidayIgnoresPerDayTimes() {
+        // 2026-05-01 is day index 6 (6 days after START = 2026-04-25). Give day 6 a custom shift
+        // time of 22:30; holiday-only mode must ignore the rotation and ring at alarmTime 07:30.
+        final ShiftSchedule schedule = schedule(7, true,
+                true, true, true, true, true, true, true)
+                .withDayTime(6, LocalTime.of(22, 30));
+        final LocalDateTime now = LocalDate.of(2026, 4, 30).atTime(9, 0);
+        final LocalDateTime next = ShiftScheduler.nextAlarmTime(schedule, LocalTime.of(7, 30), now,
+                true, HOLIDAYS);
+        assertEquals(LocalDateTime.of(2026, 5, 1, 7, 30), next);
+    }
+
+    @Test
+    public void ringOnHolidayWithoutHolidayDataReturnsNull() {
+        final ShiftSchedule schedule = schedule(7, false,
+                true, true, true, true, true, true, true);
+        final LocalDateTime now = LocalDate.of(2026, 4, 30).atTime(9, 0);
+        assertNull(ShiftScheduler.nextAlarmTime(schedule, LocalTime.of(7, 30), now, true,
+                HolidayProvider.EMPTY));
+        assertNull(ShiftScheduler.nextAlarmTime(schedule, LocalTime.of(7, 30), now, true, null));
+    }
 }

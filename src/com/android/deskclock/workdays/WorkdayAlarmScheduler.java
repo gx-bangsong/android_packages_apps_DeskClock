@@ -64,15 +64,16 @@ public final class WorkdayAlarmScheduler {
     }
 
     /**
-     * Re-schedules every alarm that uses workday logic (any {@link WorkdayType} other than
-     * {@link WorkdayType#NONE}). Plain alarms are left untouched.
+     * Re-schedules every alarm that uses workday or holiday-only logic (any {@link WorkdayType}
+     * other than {@link WorkdayType#NONE}, or {@link Alarm#ringOnHoliday} enabled). Plain alarms
+     * are left untouched.
      *
      * @param context application context
      */
     public static void rescheduleAllWorkdayAlarms(Context context) {
         final List<Alarm> alarms = Alarm.getAlarms(context.getContentResolver(), null);
         for (Alarm alarm : alarms) {
-            if (alarm.workdayType != WorkdayType.NONE) {
+            if (alarm.workdayType != WorkdayType.NONE || alarm.ringOnHoliday) {
                 rescheduleAlarm(context, alarm);
             }
         }

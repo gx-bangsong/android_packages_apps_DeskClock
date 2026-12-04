@@ -229,4 +229,16 @@ public class WorkdayPolicyTest {
         assertFalse(WorkdayPolicy.shouldRing(WorkdayType.NONE,
                 date(2026, 4, 25), MON_FRI_BITS, true, HolidayProvider.EMPTY));
     }
+
+    @Test
+    public void ringOnHolidayAppliesToPlainOneTimeAlarmWithNoRepeatDays() {
+        // Even with WorkdayType.NONE and daysOfWeekBits == 0, holiday-only rings only on legal
+        // holidays and stays silent on ordinary days and make-up workdays.
+        assertTrue(WorkdayPolicy.shouldRing(WorkdayType.NONE,
+                date(2026, 4, 27), 0, true, HOLIDAYS));
+        assertFalse(WorkdayPolicy.shouldRing(WorkdayType.NONE,
+                date(2026, 4, 25), 0, true, HOLIDAYS));
+        assertFalse(WorkdayPolicy.shouldRing(WorkdayType.NONE,
+                date(2026, 4, 20), 0, true, HOLIDAYS));
+    }
 }

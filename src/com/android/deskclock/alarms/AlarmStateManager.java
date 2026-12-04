@@ -236,7 +236,8 @@ public final class AlarmStateManager extends BroadcastReceiver {
             return;
         }
 
-        if (!alarm.daysOfWeek.isRepeating() && alarm.workdayType == WorkdayType.NONE) {
+        if (!alarm.daysOfWeek.isRepeating() && alarm.workdayType == WorkdayType.NONE
+                && !alarm.ringOnHoliday) {
             if (alarm.deleteAfterUse) {
                 LogUtils.i("Deleting parent alarm: " + alarm.id);
                 Alarm.deleteAlarm(cr, alarm.id);

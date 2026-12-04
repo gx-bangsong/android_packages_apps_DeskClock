@@ -125,7 +125,8 @@ public final class AlarmTimeClickHandler {
     }
 
     private boolean isRepeating(Alarm alarm) {
-        return alarm.daysOfWeek.isRepeating() || alarm.workdayType != WorkdayType.NONE;
+        return alarm.daysOfWeek.isRepeating() || alarm.workdayType != WorkdayType.NONE
+                || alarm.ringOnHoliday;
     }
 
     /** Shows the once/all choice when a repeating alarm is disabled from the list. */
