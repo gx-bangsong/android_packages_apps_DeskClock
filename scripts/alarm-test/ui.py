@@ -44,6 +44,23 @@ def sh(*args, timeout=60):
         return ""
 
 
+def dump_xml_anywhere():
+    """Runs the dump without an explicit path, which stores it in /sdcard.
+
+    /dev/tty works on stripped images, but some builds cannot write there; this
+    path is used when the first attempt produced no XML at all.
+    """
+    out = sh("adb", "exec-out", "uiautomator", "dump", timeout=DUMP_TIMEOUT)
+    idx = out.find("<?xml")
+    if idx >= 0:
+        return out[idx:]
+    import re as _re
+    match = _re.search(r"dumped to:?\s*(\S+\.xml)", out)
+    if match:
+        return sh("adb", "exec-out", "cat", match.group(1), timeout=DUMP_TIMEOUT)
+    return ""
+
+
 def dump_xml():
     # /dev/tty avoids any dependency on emulated storage, which stripped test images
     # (aosp_atd) may not provide; the tool prints a banner line before the XML.
@@ -55,7 +72,10 @@ def dump_xml():
         return out[idx:]
     sh("adb", "shell", "uiautomator", "dump", "/data/local/tmp/alarm-test-ui.xml",
            timeout=DUMP_TIMEOUT)
-    return sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml")
+    out = sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml")
+    if "<?xml" in out:
+        return out
+    return dump_xml_anywhere()
 
 
 def find_nodes(xml, args):
@@ -67,8 +87,10 @@ def find_nodes(xml, args):
     for node in root.iter("node"):
         if args.text is not None and node.get("text") != args.text:
             continue
-        if args.contains is not None and args.contains not in (node.get("text") or ""):
-            continue
+        if args.contains is not None:
+            text = (node.get("text") or "") + "\n" + (node.get("content-desc") or "")
+            if args.contains not in text:
+                continue
         if args.rid is not None:
             rid = node.get("resource-id") or ""
             if rid != args.rid and not rid.endswith("/" + args.rid):
