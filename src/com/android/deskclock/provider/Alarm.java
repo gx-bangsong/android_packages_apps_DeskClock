@@ -77,6 +77,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             SHIFT_CYCLE_DAYS,
             SHIFT_START_DATE,
             SHIFT_SKIP_HOLIDAY,
+            RING_ON_HOLIDAY,
             SHIFT_DAYS_MASK,
             SHIFT_TIMES,
     };
@@ -106,6 +107,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_CYCLE_DAYS,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_START_DATE,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_SKIP_HOLIDAY,
+            ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + RING_ON_HOLIDAY,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_DAYS_MASK,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_TIMES,
     };
@@ -159,6 +161,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         values.put(SHIFT_CYCLE_DAYS, alarm.shiftCycleDays);
         values.put(SHIFT_START_DATE, alarm.shiftStartDate);
         values.put(SHIFT_SKIP_HOLIDAY, alarm.shiftSkipHoliday ? 1 : 0);
+        values.put(RING_ON_HOLIDAY, alarm.ringOnHoliday ? 1 : 0);
         values.put(SHIFT_DAYS_MASK, alarm.shiftDaysMask == null ? "" : alarm.shiftDaysMask);
         values.put(SHIFT_TIMES, alarm.shiftTimes == null ? "" : alarm.shiftTimes);
         if (alarm.alert == null) {
@@ -321,6 +324,16 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
      */
     public int workdayType = WorkdayType.NONE;
 
+    /**
+     * Whether this alarm rings on legal holidays, overriding the workday policy's holiday rule.
+     *
+     * <p>Legal holidays are silent for every workday type by default. With this set, a legal
+     * holiday is always a firing day: for the weekly types it overrides the weekly pattern, and
+     * for {@link WorkdayType#SHIFT} it overrides the cycle-day state, so a shift alarm whose
+     * cycle days are all rest days becomes a holiday-only alarm.</p>
+     */
+    public boolean ringOnHoliday;
+
     /** The number of days in one shift-rotation cycle; used only for {@link WorkdayType#SHIFT}. */
     public int shiftCycleDays = ShiftSchedule.DEFAULT_CYCLE_DAYS;
 
@@ -393,6 +406,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         shiftStartDate = index >= 0 ? c.getString(index) : "";
         index = c.getColumnIndex(SHIFT_SKIP_HOLIDAY);
         shiftSkipHoliday = index >= 0 && c.getInt(index) == 1;
+        index = c.getColumnIndex(RING_ON_HOLIDAY);
+        ringOnHoliday = index >= 0 && c.getInt(index) == 1;
         index = c.getColumnIndex(SHIFT_DAYS_MASK);
         shiftDaysMask = index >= 0 ? c.getString(index) : "";
         index = c.getColumnIndex(SHIFT_TIMES);
@@ -538,7 +553,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         if (workdayType == WorkdayType.SHIFT) {
             final LocalDateTime now = toLocalDateTime(currentTime);
             final LocalDateTime next = ShiftScheduler.nextAlarmTime(createShiftSchedule(),
-                    LocalTime.of(hour, minutes), now, HolidayRepository.getProvider());
+                    LocalTime.of(hour, minutes), now, ringOnHoliday,
+                    HolidayRepository.getProvider());
             return next == null ? null : fromLocalDateTime(next, currentTime.getTimeZone());
         }
 
@@ -550,7 +566,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
 
         for (int i = 0; i < MAX_WORKDAY_SEARCH_DAYS; i++) {
             if (WorkdayPolicy.shouldRing(workdayType, toLocalDate(nextInstanceTime),
-                    daysOfWeek.getBits(), HolidayRepository.getProvider())) {
+                    daysOfWeek.getBits(), ringOnHoliday, HolidayRepository.getProvider())) {
                 return nextInstanceTime;
             }
             nextInstanceTime.add(Calendar.DAY_OF_YEAR, 1);

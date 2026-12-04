@@ -58,6 +58,19 @@ public final class WorkdayPolicy {
      */
     public static boolean shouldRing(int workdayType, LocalDate date, int daysOfWeekBits,
             HolidayProvider holidays) {
+        return shouldRing(workdayType, date, daysOfWeekBits, false, holidays);
+    }
+
+    /**
+     * @param workdayType one of the {@link WorkdayType} constants
+     * @param date the date to check
+     * @param daysOfWeekBits the alarm's weekly repeat pattern bitset (Weekdays encoding)
+     * @param ringOnHoliday whether legal holidays ring instead of being skipped
+     * @param holidays holiday information, may be null if no data is available
+     * @return {@code true} if the alarm should ring on {@code date}
+     */
+    public static boolean shouldRing(int workdayType, LocalDate date, int daysOfWeekBits,
+            boolean ringOnHoliday, HolidayProvider holidays) {
         if (workdayType == WorkdayType.NONE) {
             return true;
         }
@@ -65,6 +78,12 @@ public final class WorkdayPolicy {
         final int calendarDayOfWeek = toCalendarDayOfWeek(date);
         final boolean isCompWorkday = holidays != null && holidays.isCompWorkday(date);
         final boolean isLegalHoliday = holidays != null && holidays.isLegalHoliday(date);
+
+        // "Ring on legal holidays" overrides every rest rule below, which would otherwise keep
+        // a holiday silent. Make-up workdays are ordinary firing days either way.
+        if (ringOnHoliday && isLegalHoliday) {
+            return true;
+        }
 
         switch (workdayType) {
             case WorkdayType.STATUTORY_WORKDAY:

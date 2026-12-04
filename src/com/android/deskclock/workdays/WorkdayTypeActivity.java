@@ -33,6 +33,7 @@ import com.android.deskclock.EdgeToEdgeUtils;
 import com.android.deskclock.R;
 import com.android.deskclock.ThemeUtils;
 import com.android.deskclock.provider.Alarm;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +83,14 @@ public final class WorkdayTypeActivity extends FragmentActivity {
     private final List<RadioButton> mRadios = new ArrayList<>(OPTIONS.length);
 
     /**
+     * The "ring on legal holidays" row below the options. It applies to every workday type,
+     * including shift rotation, where it turns the alarm into one that rings on the legal
+     * holidays that are otherwise days off.
+     */
+    private View mRingOnHolidayRow;
+    private MaterialSwitch mRingOnHolidaySwitch;
+
+    /**
      * @param context a context
      * @param alarmId the id of the alarm whose workday type is edited
      * @return an intent that opens the workday type page
@@ -119,6 +128,16 @@ public final class WorkdayTypeActivity extends FragmentActivity {
             row.setOnClickListener(v -> onOptionSelected(option.mType));
             list.addView(row);
         }
+
+        // The holiday ring option belongs to the workday configuration as a whole, so it sits
+        // below all five options - after "shift rotation" too, since it also refines a shift
+        // alarm (ringing on holidays that the rotation treats as rest days).
+        final View holidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, list, false);
+        mRingOnHolidayRow = holidayRow;
+        mRingOnHolidaySwitch = holidayRow.findViewById(R.id.workday_ring_on_holiday_switch);
+        holidayRow.findViewById(R.id.workday_ring_on_holiday_row)
+                .setOnClickListener(v -> onRingOnHolidayToggled());
+        list.addView(holidayRow);
     }
 
     @Override
@@ -145,6 +164,23 @@ public final class WorkdayTypeActivity extends FragmentActivity {
         for (int i = 0; i < OPTIONS.length; i++) {
             mRadios.get(i).setChecked(OPTIONS[i].mType == selected);
         }
+        final boolean ringOnHoliday = mAlarm != null && mAlarm.ringOnHoliday;
+        mRingOnHolidaySwitch.setChecked(ringOnHoliday);
+        // Without a workday type there is no holiday policy to override: holidays already ring
+        // exactly like any other day. The row stays visible but cannot be changed.
+        final boolean enabled = mAlarm != null && selected != WorkdayType.NONE;
+        mRingOnHolidayRow.setEnabled(enabled);
+        mRingOnHolidayRow.setAlpha(enabled ? 1f : 0.5f);
+        mRingOnHolidaySwitch.setEnabled(enabled);
+    }
+
+    private void onRingOnHolidayToggled() {
+        if (mAlarm == null || mAlarm.workdayType == WorkdayType.NONE) {
+            return;
+        }
+        mAlarm.ringOnHoliday = !mAlarm.ringOnHoliday;
+        mRingOnHolidaySwitch.setChecked(mAlarm.ringOnHoliday);
+        saveAlarm();
     }
 
     private void onOptionSelected(int type) {
@@ -165,6 +201,8 @@ public final class WorkdayTypeActivity extends FragmentActivity {
             finish();
             return;
         }
+        // Keep the holiday choice meaningful when switching between types; it is a property
+        // of the alarm, not of one type.
         mAlarm.workdayType = type;
         saveAlarm();
         finish();

@@ -140,6 +140,7 @@ public class ClockDatabaseHelper extends SQLiteOpenHelper {
                 ClockContract.AlarmsColumns.SHIFT_CYCLE_DAYS + " INTEGER NOT NULL DEFAULT 7, " +
                 ClockContract.AlarmsColumns.SHIFT_START_DATE + " TEXT NOT NULL DEFAULT '', " +
                 ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY + " INTEGER NOT NULL DEFAULT 0, " +
+                ClockContract.AlarmsColumns.RING_ON_HOLIDAY + " INTEGER NOT NULL DEFAULT 0, " +
                 ClockContract.AlarmsColumns.SHIFT_DAYS_MASK + " TEXT NOT NULL DEFAULT '', " +
                 ClockContract.AlarmsColumns.SHIFT_TIMES + " TEXT NOT NULL DEFAULT '');");
         LogUtils.i("Alarms Table created");
@@ -209,6 +210,8 @@ public class ClockDatabaseHelper extends SQLiteOpenHelper {
                 "TEXT NOT NULL DEFAULT ''");
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
                 "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
                 "TEXT NOT NULL DEFAULT ''");
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_TIMES,
@@ -227,6 +230,8 @@ public class ClockDatabaseHelper extends SQLiteOpenHelper {
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_START_DATE,
                 "TEXT NOT NULL DEFAULT ''");
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
                 "INTEGER NOT NULL DEFAULT 0");
         addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
                 "TEXT NOT NULL DEFAULT ''");
@@ -396,6 +401,8 @@ public class ClockDatabaseHelper extends SQLiteOpenHelper {
             addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_START_DATE,
                     "TEXT NOT NULL DEFAULT ''");
             addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                    "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
                     "INTEGER NOT NULL DEFAULT 0");
             addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
                     "TEXT NOT NULL DEFAULT ''");
