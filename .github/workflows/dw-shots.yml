@@ -10,8 +10,14 @@
 # they are readable with the contents API.
 name: dw-shots
 
+# workflow_dispatch is only accepted for workflows that exist on the default
+# branch, so this one is also triggered by pushes touching it or its script.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dw-shots.yml'
+      - 'scripts/dw-shots/**'
 
 permissions:
   contents: write
