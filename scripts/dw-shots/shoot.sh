@@ -87,7 +87,69 @@ end = data.find("</hierarchy>")
 if end < 0:
     sys.exit(1)
 root = ET.fromstring(data[:end + len("</hierarchy>")])
-hits = [n for n in root.iter("node") if needle in (n.get("text") or "")]
+hits = [n for n in root.iter("node")
+        if needle in (n.get("text") or "") or needle in (n.get("content-desc") or "")]
+if which >= len(hits):
+    which = 0
+if not hits:
+    sys.exit(1)
+x1, y1, x2, y2 = (int(v) for v in hits[which].get("bounds").replace("][", ",").strip("[]").split(","))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PYEOF
+    ) || return 1
+    echo "tapping \"$needle\" (from $slug) at $coords"
+    tap_xy $coords
+}
+scroll_to_bottom() {
+    for _ in $(seq 1 "${2:-8}"); do
+        adb shell input swipe 540 "${1:-1800}" 540 420 200
+        sleep 1
+    done
+}
+
+# Digital Wellbeing shows a one-time onboarding ("Sleep better with Bedtime mode").
+# It is walked with Next until the settings screen appears.
+walk_onboarding() { # <slug> [max-steps]
+    local slug="$1" steps="${2:-5}" i
+    for i in $(seq 1 "$steps"); do
+        if ! grep -qiE "next|get started|continue|turn on" "$OUT/$slug.txt" 2>/dev/null; then
+            return 0
+        fi
+        tap_from_dump "$slug" "Next" 0 \
+            || tap_from_dump "$slug" "Get started" 0 \
+            || tap_from_dump "$slug" "Continue" 0 \
+            || return 0
+        sleep 6
+        shot "onboarding_$i"
+        dump_texts "onboarding_$i"
+        slug="onboarding_$i"
+    done
+}
+
+tap_text() { python3 "$UI" tap --contains "$1" --timeout 6 --no-scroll; }
+
+# Coordinate taps, used when uiautomator cannot produce a dump at all.
+tap_xy() { adb shell input tap "$1" "$2" >/dev/null 2>&1; }
+
+# Taps the first node whose text contains the given string, using the dump that
+# was just saved. ui.py re-dumps on every selector, and on this image a dump takes
+# up to a minute, so that is only used as a fallback.
+tap_from_dump() { # <slug> <text> [occurrence]
+    local slug="$1" needle="$2" which="${3:-0}" coords path
+    # shot() prefixes every file with a step number, so match the newest one.
+    path=$(ls -t "$OUT"/*_"$slug".xml 2>/dev/null | head -1)
+    [ -n "$path" ] || { echo "no dump for $slug"; return 1; }
+    coords=$(python3 - "$path" "$needle" "$which" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+path, needle, which = sys.argv[1], sys.argv[2], int(sys.argv[3])
+data = open(path, encoding="utf-8", errors="replace").read()
+end = data.find("</hierarchy>")
+if end < 0:
+    sys.exit(1)
+root = ET.fromstring(data[:end + len("</hierarchy>")])
+hits = [n for n in root.iter("node")
+        if needle in (n.get("text") or "") or needle in (n.get("content-desc") or "")]
 if which >= len(hits):
     which = 0
 if not hits:
@@ -139,9 +201,11 @@ done
 if grep -qi "bedtime" "$OUT/wellbeing.txt" 2>/dev/null; then
     tap_from_dump "wellbeing" "Bedtime" 0 || true
     sleep 8
-    dismiss_onboarding
     shot "bedtime_mode"
     dump_texts "bedtime_mode"
+    walk_onboarding "bedtime_mode" 4
+    shot "bedtime_mode_settings"
+    dump_texts "bedtime_mode_settings"
 fi
 
 if grep -qi "bedtime" "$OUT/bedtime_mode.txt" 2>/dev/null; then
@@ -167,9 +231,11 @@ elif tap_text "Search settings" || tap_text "search_bar" || tap_xy 540 600; then
     # Results are titled "Bedtime mode" with the path as the summary line.
     tap_from_dump "settings_search" "Bedtime mode" 0 || true
     sleep 8
-    dismiss_onboarding
     shot "bedtime_mode"
     dump_texts "bedtime_mode"
+    walk_onboarding "bedtime_mode" 4
+    shot "bedtime_mode_settings"
+    dump_texts "bedtime_mode_settings"
     # Some builds open a "Screen options at bedtime" page instead.
     if grep -qi "screen options" "$OUT/bedtime_mode.txt" 2>/dev/null; then
         tap_from_dump "bedtime_mode" "Bedtime mode" 0 || true
@@ -190,7 +256,6 @@ if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; th
     dump_texts "settings_bottom"
     tap_from_dump "settings_bottom" "Digital Wellbeing" 0 || tap_text "Digital Wellbeing" || true
     sleep 6
-    dismiss_onboarding
     shot "digital_wellbeing"
     dump_texts "digital_wellbeing"
     tap_from_dump "digital_wellbeing" "Bedtime" 0 || true
@@ -202,7 +267,7 @@ fi
 # 3. The schedule editor: the start/end times and weekday selector are the part
 #    that is a reference for workday alarm settings.
 for label in "Based on schedule" "Schedule" "Bedtime routine" "Custom"; do
-    if tap_text "$label"; then
+    if tap_from_dump "bedtime_mode_settings" "$label" 0 || tap_text "$label"; then
         note "opened schedule via \"$label\""
         sleep 5
         shot "bedtime_schedule"
