@@ -226,14 +226,17 @@ boot_reschedule_toggle() { # <hour> <minute>
     db_exec "UPDATE alarm_templates SET enabled=1;
 INSERT INTO alarm_instances (year, month, day, hour, minutes, vibrate, label, ringtone, alarm_state, alarm_id, incvol)
 VALUES ($y, $mon, $d, $h, $m, 1, 'alarm-test', 'content://settings/system/alarm_sound', 0, (SELECT _id FROM alarm_templates LIMIT 1), 0);" || return 1
+    local pre_counts
+    pre_counts="$(db_query 'SELECT (SELECT count(*) FROM alarm_templates WHERE enabled=1), (SELECT count(*) FROM alarm_instances), (SELECT count(*) FROM holiday);')"
+    note "pre-launch DB counts (enabled_tpl|inst|holiday): $pre_counts"
+    adb logcat -c
     launch_app
     sleep 4
-    adb logcat -c
     local boot_out upd_out
     boot_out="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
     note "BOOT_COMPLETED broadcast: ${boot_out:0:200}"
-    if ! logcat_wait_for 'Fixing alarm instances' 20; then
-        note "BOOT_COMPLETED did not log within 20s; sending UPDATE_ALARM foreground broadcast"
+    if ! logcat_wait_for 'Fixing alarm instances' 15; then
+        note "BOOT_COMPLETED did not log within 15s; sending UPDATE_ALARM foreground broadcast"
         upd_out="$(adb shell am broadcast --receiver-foreground -a org.codeaurora.poweroffalarm.action.UPDATE_ALARM -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
         note "UPDATE_ALARM broadcast: ${upd_out:0:200}"
         if ! logcat_wait_for 'Fixing alarm instances' 25; then
@@ -260,7 +263,10 @@ verify_scheduled() {
         fi
         sleep 3
     done
-    annotate_error "no AlarmManager entries for the app; app logcat: $(logcat_app_tail)"
+    local db_state clock_logs
+    db_state="tpl=[$(db_query 'SELECT _id,hour,minutes,daysofweek,enabled,workday_type,ring_on_holiday FROM alarm_templates;')] inst=[$(db_query 'SELECT _id,year,month,day,hour,minutes,alarm_state,alarm_id FROM alarm_instances;')] hol=[$(db_query 'SELECT name,start_date,end_date,comp_days FROM holiday;')]"
+    clock_logs="$(adb logcat -d 2>/dev/null | grep -iE 'AlarmClock|HolidayRepository|AlarmInitReceiver|Workday' | tail -n 30 | tr '\n' '|' | tail -c 1200)"
+    annotate_error "no AlarmManager entries for the app; db: ${db_state:0:500}; logs: ${clock_logs}"
     crash_report
     return 1
 }
@@ -586,25 +592,16 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
+    # Stop DeskClock first so HandleApiCalls starts DeskClock directly on Tab.ALARMS
+    # without ever instantiating ClockFragment (whose AnalogClock ticks every second
+    # and keeps uiautomator dump from going idle).
+    stop_app
+    sleep 1
     adb logcat -c
-    adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleSetAlarmApiCalls" >/dev/null 2>&1
-    sleep 3
-    if ! ui exists --rid digital_clock --timeout 15 --no-scroll; then
-        # Fallback: tap bottom-left Alarms tab directly in case SHOW_ALARMS intent didn't switch tabs.
-        local w h dens pxdp tx ty
-        w="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
-        h="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
-        dens="$(adb shell wm density 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
-        if [ -n "$w" ] && [ -n "$h" ] && [ -n "$dens" ]; then
-            pxdp=$((dens / 160))
-            [ "$pxdp" -ge 1 ] || pxdp=1
-            tx=$((w / 8))
-            ty=$((h - 60 * pxdp))
-            note "fallback tap Alarms tab at $tx,$ty (w=$w h=$h dens=$dens)"
-            adb shell input tap "$tx" "$ty" >/dev/null 2>&1
-            sleep 3
-        fi
-    fi
+    local show_out
+    show_out="$(adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleApiCalls" 2>&1 | tr '\r\n' ' ')"
+    note "SHOW_ALARMS start: ${show_out:0:200}"
+    sleep 4
     if [ -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n')" ]; then
         fail_scenario "UI workday flow" "app crashed opening Alarms tab (check ClockProvider projection)"
         crash_report
@@ -613,7 +610,7 @@ scenario_ui() {
     fi
     if ! ui exists --rid digital_clock --timeout 15 --no-scroll; then
         fail_scenario "UI workday flow" "alarm row did not render on Alarms tab"
-        annotate_error "Alarms tab focus: $(window_focus); UI: $(ui texts 2>/dev/null | head -n 15 | tr '\n' '|')"
+        annotate_error "Alarms tab focus: $(window_focus); show_out=${show_out:0:150}; UI: $(ui texts 2>/dev/null | head -n 15 | tr '\n' '|'); dump_err: $(adb exec-out uiautomator dump /dev/tty 2>&1 | head -c 200 | tr '\n' '|')"
         crash_report
         snapshot scenario-ui
         return
@@ -624,7 +621,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    ui exists --rid workday_type_row --timeout 15 --no-scroll || {
+    ui exists --rid workday_type_row --timeout 15 || {
         fail_scenario "UI workday flow" "workday_type_row missing after expanding alarm"
         snapshot scenario-ui
         return
@@ -636,7 +633,7 @@ scenario_ui() {
     }
     snapshot ui-alarm-expanded
 
-    ui tap --rid workday_type_row --timeout 10 --no-scroll || {
+    ui tap --rid workday_type_row --timeout 10 || {
         fail_scenario "UI workday flow" "could not tap workday_type_row"
         snapshot scenario-ui
         return
@@ -703,7 +700,7 @@ scenario_ui() {
     snapshot ui-alarm-holiday-only
 
     # Verify ShiftScheduleActivity transition & save-before-launch ordering
-    ui tap --rid workday_type_row --timeout 10 --no-scroll || {
+    ui tap --rid workday_type_row --timeout 10 || {
         fail_scenario "UI workday flow" "could not re-open WorkdayTypeActivity"
         snapshot scenario-ui
         return
@@ -713,7 +710,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    ui tap --rid workday_ring_on_holiday_row --timeout 10 --no-scroll || {
+    ui tap --rid workday_ring_on_holiday_row --timeout 10 || {
         fail_scenario "UI workday flow" "could not turn off holiday-only switch"
         snapshot scenario-ui
         return
