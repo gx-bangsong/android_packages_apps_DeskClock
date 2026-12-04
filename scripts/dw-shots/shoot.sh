@@ -117,15 +117,48 @@ dismiss_onboarding() {
     done
 }
 
+# Digital Wellbeing publishes a launcher activity; starting it directly avoids the
+# whole Settings list. Its dashboard then lists "Bedtime mode".
+note "launching the Digital Wellbeing dashboard"
+for activity in .settings.LauncherActivity .settings.TopLevelSettingsActivity \
+        .dashboard.DashboardSettingsActivity; do
+    if adb shell am start -n "com.google.android.apps.wellbeing/$activity" 2>&1 \
+            | grep -qi "Error"; then
+        continue
+    fi
+    sleep 10
+    shot "wellbeing"
+    dump_texts "wellbeing"
+    if grep -qi "bedtime\|sleep" "$OUT/wellbeing.txt" 2>/dev/null; then
+        note "dashboard open via $activity"
+        break
+    fi
+done
+
+# Open the bedtime mode screen from the dashboard.
+if grep -qi "bedtime" "$OUT/wellbeing.txt" 2>/dev/null; then
+    tap_from_dump "wellbeing" "Bedtime" 0 || true
+    sleep 8
+    dismiss_onboarding
+    shot "bedtime_mode"
+    dump_texts "bedtime_mode"
+fi
+
+if grep -qi "bedtime" "$OUT/bedtime_mode.txt" 2>/dev/null; then
+    note "bedtime mode already open; skipping the settings search"
+    SEARCH_DONE=1
+fi
 note "opening Settings and searching for bedtime"
-adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
+[ "${SEARCH_DONE:-0}" = "1" ] || adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
 sleep 5
 shot "system_settings"
 dump_texts "system_settings"
 
 # The search entry is a content-desc node, so the dump is taken first and the tap
 # is computed from it.
-if tap_text "Search settings" || tap_text "search_bar" || tap_xy 540 600; then
+if [ "${SEARCH_DONE:-0}" = "1" ]; then
+    :
+elif tap_text "Search settings" || tap_text "search_bar" || tap_xy 540 600; then
     sleep 3
     adb shell input text "bedtime" >/dev/null 2>&1 || true
     sleep 4
