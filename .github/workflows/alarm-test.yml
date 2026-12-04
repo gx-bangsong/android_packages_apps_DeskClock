@@ -56,12 +56,12 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: aosp_atd
+          target: google_apis_playstore
           arch: x86_64
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none
           disable-animations: true
-          script: SCENARIOS=ui bash scripts/alarm-test/run.sh
+          script: bash scripts/alarm-test/ui_shots.sh
 
       - name: Publish UI screenshots to check-runs
         if: always()
