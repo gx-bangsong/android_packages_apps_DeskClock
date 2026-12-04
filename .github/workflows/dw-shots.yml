@@ -1,0 +1,79 @@
+# Captures the Digital Wellbeing "Bedtime mode" settings screens as a UI reference
+# for the workday/holiday alarm options.
+#
+# Digital Wellbeing is not part of AOSP, so the alarm matrix image (aosp_atd) does
+# not have it: this job boots a google_apis_playstore image instead.
+#
+# The captured screenshots cannot be handed over as a workflow artifact (the
+# environment that consumes them cannot reach the artifact storage host), so they
+# are committed to the ci/dw-shots branch through api.github.com instead, where
+# they are readable with the contents API.
+name: dw-shots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    name: bedtime mode screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          # Play images refuse to boot with -writable-system / adb root; keep the
+          # plain options. Screenshots do not need audio.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none
+          disable-animations: true
+          script: bash scripts/dw-shots/shoot.sh docs/ui-reference/digital-wellbeing-bedtime
+
+      - name: Publish screenshots to the ci/dw-shots branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SRC=docs/ui-reference/digital-wellbeing-bedtime
+          if [ ! -d "$SRC" ]; then
+            echo "nothing captured"; exit 0
+          fi
+          OWNER_REPO="${{ github.repository }}"
+          BRANCH=ci/dw-shots
+          # Make sure the target branch exists, based on the current commit.
+          if ! gh api "repos/$OWNER_REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
+            BASE_SHA=$(git rev-parse HEAD)
+            gh api "repos/$OWNER_REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$BASE_SHA" >/dev/null
+          fi
+          REF_SHA=$(gh api "repos/$OWNER_REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          BASE_TREE=$(gh api "repos/$OWNER_REPO/git/commits/$REF_SHA" --jq .tree.sha)
+          # One blob per captured file, then a single tree/commit for the branch.
+          ENTRIES="[]"
+          for f in "$SRC"/*; do
+            [ -f "$f" ] || continue
+            BLOB=$(gh api "repos/$OWNER_REPO/git/blobs" \
+              -f content="$(base64 -w0 "$f")" -f encoding=base64 --jq .sha)
+            ENTRIES=$(echo "$ENTRIES" | jq --arg p "$f" --arg s "$BLOB" '. + [{path:$p, mode:"100644", type:"blob", sha:$s}]')
+          done
+          TREE=$(gh api "repos/$OWNER_REPO/git/trees" \
+            -f base_tree="$BASE_TREE" -f tree="$ENTRIES" --jq .sha)
+          COMMIT=$(gh api "repos/$OWNER_REPO/git/commits" \
+            -f message="ci: bedtime mode screenshots from the emulator" \
+            -f tree="$TREE" -f parents="[\"$REF_SHA\"]" --jq .sha)
+          gh api "repos/$OWNER_REPO/git/refs/heads/$BRANCH" -X PATCH -f sha="$COMMIT" >/dev/null
+          echo "::notice::screenshots published to $BRANCH ($COMMIT)"
