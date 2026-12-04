@@ -192,11 +192,17 @@ public class WorkdayPolicyTest {
     }
 
     @Test
-    public void ringOnHolidayDoesNotAddNonHolidayDays() {
-        // A Tuesday outside the pattern stays silent: the option only changes holidays.
-        final int mondayBits = 0x01;
+    public void ringOnHolidaySilencesEveryNonHolidayDay() {
+        // 2026-04-20 is an ordinary Monday inside the pattern: with the option it is silent.
+        assertTrue(WorkdayPolicy.shouldRing(WorkdayType.STATUTORY_WORKDAY,
+                date(2026, 4, 20), MON_FRI_BITS, HOLIDAYS));
         assertFalse(WorkdayPolicy.shouldRing(WorkdayType.STATUTORY_WORKDAY,
-                date(2026, 4, 21), mondayBits, true, HOLIDAYS));
+                date(2026, 4, 20), MON_FRI_BITS, true, HOLIDAYS));
+        // A plain alarm (no workday type) is holiday-only too.
+        assertFalse(WorkdayPolicy.shouldRing(WorkdayType.NONE,
+                date(2026, 4, 20), MON_FRI_BITS, true, HOLIDAYS));
+        assertTrue(WorkdayPolicy.shouldRing(WorkdayType.NONE,
+                date(2026, 4, 27), 0x01, true, HOLIDAYS));
     }
 
     @Test
@@ -216,11 +222,11 @@ public class WorkdayPolicyTest {
     }
 
     @Test
-    public void ringOnHolidayIsHarmlessWithoutHolidayData() {
-        // No data: nothing is known to be a holiday, so the flag changes nothing.
-        assertTrue(WorkdayPolicy.shouldRing(WorkdayType.STATUTORY_WORKDAY,
-                date(2026, 4, 20), MON_FRI_BITS, true, HolidayProvider.EMPTY));
+    public void ringOnHolidayWithoutHolidayDataNeverRings() {
+        // No data: nothing is known to be a holiday, so a holiday-only alarm never fires.
         assertFalse(WorkdayPolicy.shouldRing(WorkdayType.STATUTORY_WORKDAY,
+                date(2026, 4, 20), MON_FRI_BITS, true, HolidayProvider.EMPTY));
+        assertFalse(WorkdayPolicy.shouldRing(WorkdayType.NONE,
                 date(2026, 4, 25), MON_FRI_BITS, true, HolidayProvider.EMPTY));
     }
 }

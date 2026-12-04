@@ -167,10 +167,9 @@ public final class ClockContract {
         /**
          * Whether this alarm rings on legal holidays. Legal holidays normally never ring for
          * workday alarms - they are always skipped by the workday policy and by shift alarms
-         * with holiday skipping enabled. When this is set, a legal holiday overrides every rest
-         * rule: the weekly pattern for the weekly workday types, and the cycle-day state for
-         * shift alarms (so a shift alarm whose cycle days are all rest days can be used as a
-         * holiday-only alarm).
+         * with holiday skipping enabled. When this is set the alarm is holiday-only: it rings on
+         * legal holidays and nowhere else, ignoring the workday type, the weekly pattern and the
+         * shift rotation.
          * <p>Type: BOOLEAN</p>
          */
         String RING_ON_HOLIDAY = "ring_on_holiday";

@@ -53,8 +53,8 @@ public final class ShiftScheduler {
      * @param schedule the shift schedule to evaluate
      * @param alarmTime the fallback wall-clock time for days without an override
      * @param now the current date and time
-     * @param ringOnHoliday whether legal holidays ring even on rest days of the cycle; with
-     *                      every cycle day disabled this yields a holiday-only alarm
+     * @param ringOnHoliday holiday-only mode: legal holidays are the only firing days, whatever
+     *                      the rotation says
      * @param holidays holiday information, may be null if no data is available
      * @return the next valid firing time, or {@code null} if no valid day exists
      */
@@ -107,17 +107,15 @@ public final class ShiftScheduler {
     /**
      * @param schedule the shift schedule to evaluate
      * @param date the date to check
-     * @param ringOnHoliday whether legal holidays ring even on rest days of the cycle
+     * @param ringOnHoliday holiday-only mode: only legal holidays ring
      * @param holidays holiday information, may be null if no data is available
      * @return {@code true} if the alarm should ring on {@code date}
      */
     public static boolean isWorkday(ShiftSchedule schedule, LocalDate date, boolean ringOnHoliday,
             HolidayProvider holidays) {
-        // A legal holiday overrides the cycle entirely: with every cycle day disabled this
-        // leaves a holiday-only alarm, which is what "rings on legal holidays but not on the
-        // other days of my rotation" describes.
-        if (ringOnHoliday && holidays != null && holidays.isLegalHoliday(date)) {
-            return true;
+        if (ringOnHoliday) {
+            // Holiday-only: the rotation is ignored; only legal holidays ring.
+            return holidays != null && holidays.isLegalHoliday(date);
         }
         if (!schedule.isDayEnabled(schedule.dayIndexFor(date))) {
             // Disabled cycle days are rest days.

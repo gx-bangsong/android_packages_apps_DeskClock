@@ -241,5 +241,8 @@ public class ShiftSchedulerTest {
         final ShiftSchedule schedule = schedule(7, true, true, true, true, true, true, true, false);
         assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), true, HOLIDAYS));
         assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), HOLIDAYS));
+        // Holiday-only: an enabled cycle day (2026-05-02, cycle day 1) is silent too.
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), true, HOLIDAYS));
+        assertTrue(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), HOLIDAYS));
     }
 }

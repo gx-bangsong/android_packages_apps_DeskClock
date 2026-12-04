@@ -1074,8 +1074,8 @@
     <string name="workday_type_big_small_weekend">Alternating weeks (rest Saturday and Sunday this week)</string>
     <string name="workday_type_big_small_weekend_summary">This week rests Saturday and Sunday, then weeks alternate</string>
     <string name="workday_type_shift">Shift rotation</string>
-    <string name="workday_ring_on_holiday_title">Ring on legal holidays</string>
-    <string name="workday_ring_on_holiday_summary">Also ring on legal holidays, even when they would normally be a day off</string>
+    <string name="workday_ring_on_holiday_title">Only ring on legal holidays</string>
+    <string name="workday_ring_on_holiday_summary">Ignore the workday type and the rotation: ring on legal holidays and on no other day</string>
     <string name="workday_type_customize_title">Customize</string>
     <string name="workday_type_save">Save</string>
     <string name="workday_type_shift_day">Shift rotation day %1$s of %2$s</string>

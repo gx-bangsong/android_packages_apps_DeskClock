@@ -327,10 +327,9 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
     /**
      * Whether this alarm rings on legal holidays, overriding the workday policy's holiday rule.
      *
-     * <p>Legal holidays are silent for every workday type by default. With this set, a legal
-     * holiday is always a firing day: for the weekly types it overrides the weekly pattern, and
-     * for {@link WorkdayType#SHIFT} it overrides the cycle-day state, so a shift alarm whose
-     * cycle days are all rest days becomes a holiday-only alarm.</p>
+     * <p>Legal holidays are silent for every workday type by default. With this set the alarm
+     * is holiday-only: it rings on legal holidays and on no other day, whatever the workday type,
+     * weekly pattern or shift rotation says.</p>
      */
     public boolean ringOnHoliday;
 
@@ -528,7 +527,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         // repeat pattern here: make-up workdays are weekend days that usually are not part
         // of the weekly pattern, so snapping first would skip them before WorkdayPolicy
         // could approve them. WorkdayPolicy still honors the weekly pattern on ordinary days.
-        if (workdayType == WorkdayType.NONE || workdayType == WorkdayType.SHIFT) {
+        if ((workdayType == WorkdayType.NONE || workdayType == WorkdayType.SHIFT)
+                && !ringOnHoliday) {
             // The day of the week might be invalid, so find next valid one
             final int addDays = daysOfWeek.getDistanceToNextDay(nextInstanceTime);
             if (addDays > 0) {
@@ -558,9 +558,11 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             return next == null ? null : fromLocalDateTime(next, currentTime.getTimeZone());
         }
 
-        // The other workday types refine the weekly repeat pattern; they are only meaningful for
-        // repeating alarms. One-time alarms are unaffected.
-        if (workdayType == WorkdayType.NONE || !daysOfWeek.isRepeating()) {
+        // Holiday-only alarms ignore the weekly pattern and the workday type, so they search
+        // for the next legal holiday even for plain alarms.
+        if (!ringOnHoliday && (workdayType == WorkdayType.NONE || !daysOfWeek.isRepeating())) {
+            // The other workday types refine the weekly repeat pattern; they are only meaningful
+            // for repeating alarms. One-time alarms are unaffected.
             return nextInstanceTime;
         }
 
@@ -576,7 +578,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             nextInstanceTime.set(Calendar.SECOND, 0);
             nextInstanceTime.set(Calendar.MILLISECOND, 0);
         }
-        return nextInstanceTime;
+        // Holiday-only with no legal holiday in the search window: there is no firing time.
+        return ringOnHoliday ? null : nextInstanceTime;
     }
 
     /**
