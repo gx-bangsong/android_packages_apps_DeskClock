@@ -69,6 +69,33 @@ tap_text() { python3 "$UI" tap --contains "$1" --timeout 6 --no-scroll; }
 
 # Coordinate taps, used when uiautomator cannot produce a dump at all.
 tap_xy() { adb shell input tap "$1" "$2" >/dev/null 2>&1; }
+
+# Taps the first node whose text contains the given string, using the dump that
+# was just saved. ui.py re-dumps on every selector, and on this image a dump takes
+# up to a minute, so that is only used as a fallback.
+tap_from_dump() { # <slug> <text> [occurrence]
+    local slug="$1" needle="$2" which="${3:-0}" coords
+    coords=$(python3 - "$OUT/$slug.xml" "$needle" "$which" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+path, needle, which = sys.argv[1], sys.argv[2], int(sys.argv[3])
+data = open(path, encoding="utf-8", errors="replace").read()
+end = data.find("</hierarchy>")
+if end < 0:
+    sys.exit(1)
+root = ET.fromstring(data[:end + len("</hierarchy>")])
+hits = [n for n in root.iter("node") if needle in (n.get("text") or "")]
+if which >= len(hits):
+    which = 0
+if not hits:
+    sys.exit(1)
+x1, y1, x2, y2 = (int(v) for v in hits[which].get("bounds").replace("][", ",").strip("[]").split(","))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PYEOF
+    ) || return 1
+    echo "tapping \"$needle\" (from $slug) at $coords"
+    tap_xy $coords
+}
 scroll_to_bottom() {
     for _ in $(seq 1 "${2:-8}"); do
         adb shell input swipe 540 "${1:-1800}" 540 420 200
@@ -93,30 +120,43 @@ sleep 5
 shot "system_settings"
 dump_texts "system_settings"
 
+# The search entry is a content-desc node, so the dump is taken first and the tap
+# is computed from it.
 if tap_text "Search settings" || tap_text "search_bar" || tap_xy 540 600; then
     sleep 3
     adb shell input text "bedtime" >/dev/null 2>&1 || true
     sleep 4
     shot "settings_search"
     dump_texts "settings_search"
-    # The top result is the bedtime settings entry.
-    tap_text "Bedtime" || true
+    # Results are titled "Bedtime mode" with the path as the summary line.
+    tap_from_dump "settings_search" "Bedtime mode" 0 || true
     sleep 8
     dismiss_onboarding
     shot "bedtime_mode"
     dump_texts "bedtime_mode"
+    # Some builds open a "Screen options at bedtime" page instead.
+    if grep -qi "screen options" "$OUT/bedtime_mode.txt" 2>/dev/null; then
+        tap_from_dump "bedtime_mode" "Bedtime mode" 0 || true
+        sleep 6
+        shot "bedtime_mode_options"
+        dump_texts "bedtime_mode_options"
+    fi
 fi
 
 # Fallback: the Digital Wellbeing dashboard reached from the settings list.
 if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; then
-    note "search did not land on bedtime mode; scrolling the settings list"
+    note "search did not land on bedtime mode; navigating the settings list"
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 2
     scroll_to_bottom 2000 12
-    tap_text "Digital Wellbeing" || true
+    shot "settings_bottom"
+    dump_texts "settings_bottom"
+    tap_from_dump "settings_bottom" "Digital Wellbeing" 0 || tap_text "Digital Wellbeing" || true
     sleep 6
     dismiss_onboarding
     shot "digital_wellbeing"
     dump_texts "digital_wellbeing"
-    tap_text "Bedtime" || true
+    tap_from_dump "digital_wellbeing" "Bedtime" 0 || true
     sleep 6
     shot "bedtime_mode_fallback"
     dump_texts "bedtime_mode_fallback"
