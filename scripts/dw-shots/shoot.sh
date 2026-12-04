@@ -120,7 +120,15 @@ fi
 #    card should resemble, so capture it after Done.
 if tap_from_dump "bedtime_setup" "Done" 0; then
     note "tapped Done on the set-up page"
-    sleep 8
+    sleep 6
+    shot "after_done"
+    dump_texts "after_done"
+    # Done asks for usage and sensor access first. The emulator is a throwaway device,
+    # so accept it to reach the configured page.
+    if tap_from_dump "after_done" "Allow" 0; then
+        note "accepted the data access prompt"
+        sleep 8
+    fi
     shot "bedtime_configured"
     dump_texts "bedtime_configured"
 else
