@@ -655,7 +655,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    echo "::notice::alarm-test UI WorkdayType initial: $audit_out"
+    note "UI WorkdayType initial: $audit_out"
     snapshot ui-workday-type
 
     ui tap --rid workday_ring_on_holiday_row --timeout 10 --no-scroll || {
@@ -668,7 +668,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    echo "::notice::alarm-test UI WorkdayType holiday-on: $audit_out"
+    note "UI WorkdayType holiday-on: $audit_out"
     snapshot ui-workday-holiday
 
     ui tap --rid workday_type_save --timeout 10 --no-scroll || {
@@ -742,7 +742,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    echo "::notice::alarm-test UI ShiftSchedule: $audit_out"
+    note "UI ShiftSchedule: $audit_out"
     snapshot ui-shift-schedule
 
     ui tap --rid shift_done --timeout 10 --no-scroll || {

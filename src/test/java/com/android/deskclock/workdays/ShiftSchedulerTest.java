@@ -268,4 +268,37 @@ public class ShiftSchedulerTest {
                 HolidayProvider.EMPTY));
         assertNull(ShiftScheduler.nextAlarmTime(schedule, LocalTime.of(7, 30), now, true, null));
     }
+
+    @Test
+    public void previousAlarmTimeFindsPriorShiftAndHolidayOccurrences() {
+        // 9-day cycle with only day 1 (index 0: 2026-04-25, 2026-05-04, ...) enabled.
+        final ShiftSchedule schedule = schedule(9, false,
+                true, false, false, false, false, false, false, false, false);
+        assertEquals(
+                LocalDateTime.of(2026, 4, 25, 9, 39),
+                ShiftScheduler.previousAlarmTime(schedule, LocalTime.of(9, 39),
+                        LocalDateTime.of(2026, 5, 4, 9, 39), false, HolidayProvider.EMPTY));
+
+        // Holiday-only with a single legal holiday on 2026-05-01 and no prior holiday in range.
+        assertNull(ShiftScheduler.previousAlarmTime(schedule, LocalTime.of(7, 30),
+                LocalDateTime.of(2026, 5, 1, 7, 30), true, HOLIDAYS));
+
+        // With an earlier holiday on 2026-04-04, previousAlarmTime steps back to it.
+        final HolidayProvider twoHolidays = new HolidayProvider() {
+            @Override
+            public boolean isLegalHoliday(LocalDate date) {
+                return date.equals(LocalDate.of(2026, 4, 4))
+                        || date.equals(LocalDate.of(2026, 5, 1));
+            }
+
+            @Override
+            public boolean isCompWorkday(LocalDate date) {
+                return false;
+            }
+        };
+        assertEquals(
+                LocalDateTime.of(2026, 4, 4, 7, 30),
+                ShiftScheduler.previousAlarmTime(schedule, LocalTime.of(7, 30),
+                        LocalDateTime.of(2026, 5, 1, 7, 30), true, twoHolidays));
+    }
 }

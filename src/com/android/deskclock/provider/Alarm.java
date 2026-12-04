@@ -490,9 +490,17 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
     /**
      *
      * @param currentTime the current time
-     * @return previous firing time, or null if this is a one-time alarm.
+     * @return previous firing time, or null if this is a one-time alarm or no prior valid workday
+     *         exists in the search window.
      */
     public Calendar getPreviousAlarmTime(Calendar currentTime) {
+        if (workdayType == WorkdayType.SHIFT) {
+            final LocalDateTime prev = ShiftScheduler.previousAlarmTime(createShiftSchedule(),
+                    LocalTime.of(hour, minutes), toLocalDateTime(currentTime), ringOnHoliday,
+                    HolidayRepository.getProvider());
+            return prev == null ? null : fromLocalDateTime(prev, currentTime.getTimeZone());
+        }
+
         final Calendar previousInstanceTime = Calendar.getInstance(currentTime.getTimeZone());
         previousInstanceTime.set(Calendar.YEAR, currentTime.get(Calendar.YEAR));
         previousInstanceTime.set(Calendar.MONTH, currentTime.get(Calendar.MONTH));
@@ -502,13 +510,30 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         previousInstanceTime.set(Calendar.SECOND, 0);
         previousInstanceTime.set(Calendar.MILLISECOND, 0);
 
-        final int subtractDays = daysOfWeek.getDistanceToPreviousDay(previousInstanceTime);
-        if (subtractDays > 0) {
-            previousInstanceTime.add(Calendar.DAY_OF_WEEK, -subtractDays);
-            return previousInstanceTime;
-        } else {
-            return null;
+        if (!ringOnHoliday && (workdayType == WorkdayType.NONE || !daysOfWeek.isRepeating())) {
+            final int subtractDays = daysOfWeek.getDistanceToPreviousDay(previousInstanceTime);
+            if (subtractDays > 0) {
+                previousInstanceTime.add(Calendar.DAY_OF_WEEK, -subtractDays);
+                return previousInstanceTime;
+            } else {
+                return null;
+            }
         }
+
+        // Workday-aware and holiday-only alarms step backward day by day so multi-day holiday
+        // gaps (or single future holidays) do not falsely trigger time-jump re-creation on reboot.
+        for (int i = 0; i < MAX_WORKDAY_SEARCH_DAYS; i++) {
+            previousInstanceTime.add(Calendar.DAY_OF_YEAR, -1);
+            previousInstanceTime.set(Calendar.HOUR_OF_DAY, hour);
+            previousInstanceTime.set(Calendar.MINUTE, minutes);
+            previousInstanceTime.set(Calendar.SECOND, 0);
+            previousInstanceTime.set(Calendar.MILLISECOND, 0);
+            if (WorkdayPolicy.shouldRing(workdayType, toLocalDate(previousInstanceTime),
+                    daysOfWeek.getBits(), ringOnHoliday, HolidayRepository.getProvider())) {
+                return previousInstanceTime;
+            }
+        }
+        return null;
     }
 
     public Calendar getNextAlarmTime(Calendar currentTime) {

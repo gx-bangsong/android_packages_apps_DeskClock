@@ -222,6 +222,11 @@ public final class AlarmStateManager extends BroadcastReceiver {
      * @param instance to update parent for
      */
     private static void updateParentAlarm(Context context, AlarmInstance instance) {
+        updateParentAlarm(context, instance, instance.mAlarmState);
+    }
+
+    private static void updateParentAlarm(Context context, AlarmInstance instance,
+            int previousState) {
         ContentResolver cr = context.getContentResolver();
         Alarm alarm = Alarm.getAlarm(cr, instance.mAlarmId);
         if (alarm == null) {
@@ -249,9 +254,9 @@ public final class AlarmStateManager extends BroadcastReceiver {
         } else {
             // Schedule the next repeating/workday instance, which may be before the current
             // instance if a time jump has occurred. Otherwise, if the current instance is the next instance
-            // and has already been fired, schedule the subsequent instance.
+            // and has already been dismissed/missed, schedule the subsequent instance.
             AlarmInstance nextRepeatedInstance = alarm.createInstanceAfter(getCurrentTime());
-            if (instance.mAlarmState > AlarmInstance.FIRED_STATE
+            if (previousState > AlarmInstance.FIRED_STATE
                     && nextRepeatedInstance != null
                     && nextRepeatedInstance.getAlarmTime().equals(instance.getAlarmTime())) {
                 nextRepeatedInstance = alarm.createInstanceAfter(instance.getAlarmTime());
@@ -577,12 +582,17 @@ public final class AlarmStateManager extends BroadcastReceiver {
     public static void deleteInstanceAndUpdateParent(Context context, AlarmInstance instance) {
         LogUtils.i("Deleting instance " + instance.mId + " and updating parent alarm.");
 
+        // Capture the instance state before unregisterInstance marks it DISMISSED_STATE so
+        // updateParentAlarm knows whether the instance was dismissed/missed or replaced by a
+        // time-change/boot fix.
+        final int previousState = instance.mAlarmState;
+
         // Remove all other timers and notifications associated to it
         unregisterInstance(context, instance);
 
         // Check parent if it needs to reschedule, disable or delete itself
         if (instance.mAlarmId != null) {
-            updateParentAlarm(context, instance);
+            updateParentAlarm(context, instance, previousState);
         }
 
         // Delete instance as it is not needed anymore
@@ -773,7 +783,8 @@ public final class AlarmStateManager extends BroadcastReceiver {
             }
             final Calendar priorAlarmTime = alarm.getPreviousAlarmTime(instance.getAlarmTime());
             final Calendar missedTTLTime = instance.getMissedTimeToLive();
-            if (currentTime.before(priorAlarmTime) || currentTime.after(missedTTLTime)) {
+            if ((priorAlarmTime != null && currentTime.before(priorAlarmTime))
+                    || currentTime.after(missedTTLTime)) {
                 final Calendar oldAlarmTime = instance.getAlarmTime();
                 final Calendar newAlarmTime = alarm.getNextAlarmTime(currentTime);
                 if (newAlarmTime == null) {

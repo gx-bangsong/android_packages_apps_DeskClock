@@ -83,6 +83,37 @@ public final class ShiftScheduler {
     }
 
     /**
+     * @param schedule the shift schedule to evaluate
+     * @param alarmTime the fallback wall-clock time for days without an override
+     * @param reference the reference date and time (typically an existing instance's firing time)
+     * @param ringOnHoliday holiday-only mode: legal holidays are the only firing days
+     * @param holidays holiday information, may be null if no data is available
+     * @return the most recent valid firing time strictly before {@code reference}, or
+     *         {@code null} if none exists within the search window
+     */
+    public static LocalDateTime previousAlarmTime(ShiftSchedule schedule, LocalTime alarmTime,
+            LocalDateTime reference, boolean ringOnHoliday, HolidayProvider holidays) {
+        if (!ringOnHoliday && !schedule.hasAnyEnabledDay()) {
+            return null;
+        }
+
+        LocalDate date = reference.toLocalDate();
+        final int maxIterations = schedule.getCycleDays() * 2 + SEARCH_SAFETY_DAYS;
+        for (int i = 0; i < maxIterations; i++) {
+            final LocalTime dayTime = ringOnHoliday
+                    ? alarmTime
+                    : schedule.getDayTime(schedule.dayIndexFor(date), alarmTime);
+            final LocalDateTime candidate = date.atTime(dayTime);
+            if (isAfter(reference, candidate)
+                    && isWorkday(schedule, date, ringOnHoliday, holidays)) {
+                return candidate;
+            }
+            date = date.minusDays(1);
+        }
+        return null;
+    }
+
+    /**
      * Compares two date-times without relying on {@code LocalDateTime} ordering methods, which
      * have interface-typed parameters that vary across java.time API levels.
      */
