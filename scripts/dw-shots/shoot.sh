@@ -168,17 +168,6 @@ scroll_to_bottom() {
     done
 }
 
-# Digital Wellbeing may show a one-time consent/onboarding page.
-dismiss_onboarding() {
-    local label
-    for label in "Get started" "Next" "Continue" "I agree" "Allow" "Got it" "Turn on"; do
-        if tap_text "$label"; then
-            note "dismissed onboarding step \"$label\""
-            sleep 3
-        fi
-    done
-}
-
 # Digital Wellbeing publishes a launcher activity; starting it directly avoids the
 # whole Settings list. Its dashboard then lists "Bedtime mode".
 note "launching the Digital Wellbeing dashboard"
