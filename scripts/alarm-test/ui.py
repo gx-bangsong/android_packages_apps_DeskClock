@@ -290,11 +290,6 @@ def cmd_audit_workday(expect_holiday, expect_shift):
         require_node(root, "shift_cycle_row", errors, screen_w, screen_h, check_screen_bounds=False)
         require_node(
             root, "shift_start_date_row", errors, screen_w, screen_h, check_screen_bounds=False)
-        require_node(
-            root, "shift_skip_holiday_switch", errors, screen_w, screen_h,
-            check_screen_bounds=False)
-        require_node(
-            root, "shift_days_container", errors, screen_w, screen_h, check_screen_bounds=False)
         if card_b and shift_b and shift_b[1] < card_b[3]:
             errors.append(f"shift card top {shift_b[1]} overlaps workday card bottom {card_b[3]}")
 

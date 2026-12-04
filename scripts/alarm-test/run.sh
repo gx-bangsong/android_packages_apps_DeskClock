@@ -299,8 +299,11 @@ update_holiday_data_via_ui() {
     # "Update holiday data" is the second-to-last row, so overshooting DOWN clamps
     # the focus on the last row and a single UP lands on the target.
     local i
-    launch_app
-    sleep 6
+    # Cold-launch into Tab.ALARMS so AnalogClock is never instantiated and uiautomator dumps go idle.
+    stop_app
+    sleep 1
+    adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleApiCalls" >/dev/null 2>&1
+    sleep 4
     # belt and braces: dismiss a permission dialog if one still showed up
     ui tap --text "Allow" --timeout 5 --no-scroll 2>/dev/null
 
@@ -308,7 +311,10 @@ update_holiday_data_via_ui() {
         adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -q "settings.SettingsActivity"
     }
 
-    if ! ui tap --desc "Settings" --timeout 10 --no-scroll; then
+    if ui tap --desc "Settings" --timeout 15 --no-scroll; then
+        wait_activity "settings\.SettingsActivity" 8 || true
+    fi
+    if ! in_settings; then
         # coordinate tap of the toolbar settings icon (right edge, toolbar center)
         local w dens pxdp tx ty
         w="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
@@ -320,7 +326,7 @@ update_holiday_data_via_ui() {
             ty=$((56 * pxdp))
             note "tapping toolbar settings at $tx,$ty (w=$w dens=$dens)"
             adb shell input tap "$tx" "$ty" >/dev/null 2>&1
-            sleep 3
+            wait_activity "settings\.SettingsActivity" 8 || true
         fi
     fi
     if ! in_settings; then
@@ -328,7 +334,7 @@ update_holiday_data_via_ui() {
         for i in 1 2 3; do adb shell input keyevent 19 >/dev/null 2>&1; done
         sleep 1
         adb shell input keyevent 23 >/dev/null 2>&1
-        sleep 3
+        wait_activity "settings\.SettingsActivity" 8 || true
     fi
     if ! in_settings; then
         annotate_error "could not open the settings screen; focus: $(window_focus); UI now: $(ui_texts_summary)"
@@ -732,8 +738,13 @@ scenario_ui() {
     note "UI WorkdayType inline shift two-card: $audit_out"
     snapshot ui-shift-schedule
 
-    ui tap --rid shift_skip_holiday_row --timeout 10 || {
+    ui tap --rid shift_skip_holiday_row --timeout 15 || {
         fail_scenario "UI workday flow" "could not toggle shift_skip_holiday_row"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --rid shift_days_container --timeout 15 || {
+        fail_scenario "UI workday flow" "shift_days_container missing inside inline shift card"
         snapshot scenario-ui
         return
     }
