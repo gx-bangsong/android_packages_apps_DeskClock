@@ -645,6 +645,8 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
+    sleep 1
+    snapshot ui-workday-type-top
     ui exists --rid workday_ring_on_holiday_row --timeout 15 || {
         fail_scenario "UI workday flow" "holiday-only row missing in WorkdayTypeActivity"
         snapshot scenario-ui
@@ -881,13 +883,15 @@ main() {
     fi
 
     scenario_ui
-    scenario_a
-    scenario_b
-    scenario_c
-    scenario_d
-    scenario_e
-    scenario_f
-    scenario_g
+    if [ "${SCENARIOS:-all}" != "ui" ]; then
+        scenario_a
+        scenario_b
+        scenario_c
+        scenario_d
+        scenario_e
+        scenario_f
+        scenario_g
+    fi
 
     echo
     note "==== scenario summary ===="
