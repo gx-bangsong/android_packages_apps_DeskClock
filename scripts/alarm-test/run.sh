@@ -228,12 +228,18 @@ INSERT INTO alarm_instances (year, month, day, hour, minutes, vibrate, label, ri
 VALUES ($y, $mon, $d, $h, $m, 1, 'alarm-test', 'content://settings/system/alarm_sound', 0, (SELECT _id FROM alarm_templates LIMIT 1), 0);" || return 1
     launch_app
     sleep 4
-    out="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+    adb logcat -c
+    out="$(adb shell am broadcast --receiver-foreground -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
     note "BOOT_COMPLETED broadcast: ${out:0:200}"
-    if ! logcat_wait_for 'Fixing alarm instances' 45; then
-        annotate_error "boot reschedule did not run (broadcast: ${out:0:250}); app logcat: $(logcat_app_tail)"
-        crash_report
-        return 1
+    if ! logcat_wait_for 'Fixing alarm instances' 30; then
+        note "BOOT_COMPLETED wait timed out, retrying with TIME_SET"
+        out="$(adb shell am broadcast --receiver-foreground -a android.intent.action.TIME_SET -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+        note "TIME_SET broadcast: ${out:0:200}"
+        if ! logcat_wait_for 'Fixing alarm instances' 25; then
+            annotate_error "boot reschedule did not run (broadcast: ${out:0:250}); app logcat: $(logcat_app_tail)"
+            crash_report
+            return 1
+        fi
     fi
     return 0
 }
@@ -580,14 +586,24 @@ scenario_ui() {
         return
     }
     adb logcat -c
-    if ! ui tap --rid page_alarm --timeout 15 --no-scroll; then
-        ui tap --text "Alarm" --timeout 10 --no-scroll || {
-            fail_scenario "UI workday flow" "could not tap Alarms tab"
-            snapshot scenario-ui
-            return
-        }
+    adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleSetAlarmApiCalls" >/dev/null 2>&1
+    sleep 3
+    if ! ui exists --rid digital_clock --timeout 15 --no-scroll; then
+        # Fallback: tap bottom-left Alarms tab directly in case SHOW_ALARMS intent didn't switch tabs.
+        local w h dens pxdp tx ty
+        w="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
+        h="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | tail -1)"
+        dens="$(adb shell wm density 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
+        if [ -n "$w" ] && [ -n "$h" ] && [ -n "$dens" ]; then
+            pxdp=$((dens / 160))
+            [ "$pxdp" -ge 1 ] || pxdp=1
+            tx=$((w / 8))
+            ty=$((h - 60 * pxdp))
+            note "fallback tap Alarms tab at $tx,$ty (w=$w h=$h dens=$dens)"
+            adb shell input tap "$tx" "$ty" >/dev/null 2>&1
+            sleep 3
+        fi
     fi
-    sleep 2
     if [ -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n')" ]; then
         fail_scenario "UI workday flow" "app crashed opening Alarms tab (check ClockProvider projection)"
         crash_report
@@ -596,7 +612,7 @@ scenario_ui() {
     fi
     if ! ui exists --rid digital_clock --timeout 15 --no-scroll; then
         fail_scenario "UI workday flow" "alarm row did not render on Alarms tab"
-        annotate_error "UI on Alarms tab: $(ui texts 2>/dev/null | head -n 15 | tr '\n' '|')"
+        annotate_error "Alarms tab focus: $(window_focus); UI: $(ui texts 2>/dev/null | head -n 15 | tr '\n' '|')"
         crash_report
         snapshot scenario-ui
         return
