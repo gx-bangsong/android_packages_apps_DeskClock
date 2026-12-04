@@ -230,7 +230,7 @@ def require_node(root, rid, errors, screen_w, screen_h, check_screen_bounds=True
     return hits[0], b
 
 
-def cmd_audit_workday(expect_holiday):
+def cmd_audit_workday(expect_holiday, expect_shift):
     xml = dump_xml()
     if not xml:
         print("audit-workday: empty uiautomator dump", file=sys.stderr)
@@ -279,12 +279,31 @@ def cmd_audit_workday(expect_holiday):
     if holiday_row is not None and holiday_row.get("enabled") != "true":
         errors.append("holiday row is unexpectedly disabled")
 
+    shift_cards = find_by_rid(root, "workday_shift_card")
+    shift_b = None
+    if expect_shift == "false":
+        if shift_cards:
+            errors.append("expected workday_shift_card to be hidden when non-shift type selected")
+    elif expect_shift == "true":
+        _, shift_b = require_node(
+            root, "workday_shift_card", errors, screen_w, screen_h, check_screen_bounds=False)
+        require_node(root, "shift_cycle_row", errors, screen_w, screen_h, check_screen_bounds=False)
+        require_node(
+            root, "shift_start_date_row", errors, screen_w, screen_h, check_screen_bounds=False)
+        require_node(
+            root, "shift_skip_holiday_switch", errors, screen_w, screen_h,
+            check_screen_bounds=False)
+        require_node(
+            root, "shift_days_container", errors, screen_w, screen_h, check_screen_bounds=False)
+        if card_b and shift_b and shift_b[1] < card_b[3]:
+            errors.append(f"shift card top {shift_b[1]} overlaps workday card bottom {card_b[3]}")
+
     title_txt = title_node.get("text", "") if title_node is not None else ""
     save_txt = save_btn.get("text", "") if save_btn is not None else ""
     sw_checked = holiday_sw.get("checked", "?") if holiday_sw is not None else "?"
     summary = (f"screen={screen_w}x{screen_h} title={title_txt!r} toolbar={toolbar_b} "
-               f"card={card_b} radios={len(radios)} holiday={holiday_b}(checked={sw_checked}) "
-               f"save={save_b}(text={save_txt!r})")
+               f"card={card_b} shift_card={shift_b} radios={len(radios)} "
+               f"holiday={holiday_b}(checked={sw_checked}) save={save_b}(text={save_txt!r})")
     if errors:
         print(f"FAIL {summary}; errors={'; '.join(errors)}", file=sys.stderr)
         return 1
@@ -344,13 +363,14 @@ def main():
     sub.add_parser("texts")
     aw = sub.add_parser("audit-workday")
     aw.add_argument("--expect-holiday", choices=("true", "false"))
+    aw.add_argument("--expect-shift", choices=("true", "false"))
     sub.add_parser("audit-shift")
     args = parser.parse_args()
 
     if args.command == "texts":
         return cmd_texts()
     if args.command == "audit-workday":
-        return cmd_audit_workday(args.expect_holiday)
+        return cmd_audit_workday(args.expect_holiday, args.expect_shift)
     if args.command == "audit-shift":
         return cmd_audit_shift()
 

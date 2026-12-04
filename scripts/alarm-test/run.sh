@@ -652,7 +652,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    audit_out="$(ui audit-workday --expect-holiday false 2>&1)" || {
+    audit_out="$(ui audit-workday --expect-holiday false --expect-shift false 2>&1)" || {
         fail_scenario "UI workday flow" "WorkdayTypeActivity layout check failed: $audit_out"
         snapshot scenario-ui
         return
@@ -665,7 +665,7 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
-    audit_out="$(ui audit-workday --expect-holiday true 2>&1)" || {
+    audit_out="$(ui audit-workday --expect-holiday true --expect-shift false 2>&1)" || {
         fail_scenario "UI workday flow" "WorkdayTypeActivity holiday-on check failed: $audit_out"
         snapshot scenario-ui
         return
@@ -702,7 +702,7 @@ scenario_ui() {
     }
     snapshot ui-alarm-holiday-only
 
-    # Verify ShiftScheduleActivity transition & save-before-launch ordering
+    # Verify inline two-card Shift rotation flow and unified Save commit
     ui tap --rid workday_type_row --timeout 10 || {
         fail_scenario "UI workday flow" "could not re-open WorkdayTypeActivity"
         snapshot scenario-ui
@@ -723,42 +723,51 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
+    sleep 1
+    audit_out="$(ui audit-workday --expect-holiday false --expect-shift true 2>&1)" || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity inline shift card check failed: $audit_out"
+        snapshot scenario-ui
+        return
+    }
+    note "UI WorkdayType inline shift two-card: $audit_out"
+    snapshot ui-shift-schedule
+
+    ui tap --rid shift_skip_holiday_row --timeout 10 || {
+        fail_scenario "UI workday flow" "could not toggle shift_skip_holiday_row"
+        snapshot scenario-ui
+        return
+    }
+    db_val="$(db_query 'SELECT workday_type, ring_on_holiday, shift_skip_holiday FROM alarm_templates LIMIT 1;')"
+    if [ "$db_val" != "1|1|0" ]; then
+        fail_scenario "UI workday flow" "staged edit committed before Save: expected 1|1|0, got '$db_val'"
+        snapshot scenario-ui
+        return
+    fi
+
     ui tap --rid workday_type_save --timeout 10 --no-scroll || {
         fail_scenario "UI workday flow" "could not tap Save for Shift rotation"
         snapshot scenario-ui
         return
     }
-    wait_activity "workdays\.ShiftScheduleActivity" 10 || {
-        fail_scenario "UI workday flow" "ShiftScheduleActivity did not open after Save"
+    wait_activity "\.DeskClock\b" 10 || {
+        fail_scenario "UI workday flow" "did not return directly to DeskClock after Save; focus: $(window_focus)"
         snapshot scenario-ui
         return
     }
-    db_val="$(db_query 'SELECT workday_type, ring_on_holiday FROM alarm_templates LIMIT 1;')"
-    if [ "$db_val" != "5|0" ]; then
-        fail_scenario "UI workday flow" "DB race: expected 5|0 when ShiftScheduleActivity opened, got '$db_val'"
+    sleep 1
+    db_val="$(db_query 'SELECT workday_type, ring_on_holiday, shift_skip_holiday FROM alarm_templates LIMIT 1;')"
+    if [ "$db_val" != "5|0|1" ]; then
+        fail_scenario "UI workday flow" "expected 5|0|1 after unified Save, got '$db_val'"
         snapshot scenario-ui
         return
     fi
-    audit_out="$(ui audit-shift 2>&1)" || {
-        fail_scenario "UI workday flow" "ShiftScheduleActivity layout check failed: $audit_out"
-        snapshot scenario-ui
-        return
-    }
-    note "UI ShiftSchedule: $audit_out"
-    snapshot ui-shift-schedule
-
-    ui tap --rid shift_done --timeout 10 --no-scroll || {
-        fail_scenario "UI workday flow" "could not tap Done on ShiftScheduleActivity"
-        snapshot scenario-ui
-        return
-    }
-    wait_activity "\.DeskClock\b" 10 || {
-        fail_scenario "UI workday flow" "did not return directly to DeskClock after shift Done; focus: $(window_focus)"
+    ui exists --rid workday_type_row --contains "Shift rotation" --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "alarm card did not display 'Shift rotation' after Save"
         snapshot scenario-ui
         return
     }
     crash_report
-    pass_scenario "UI Alarms tab, WorkdayTypeActivity, holiday-only save, and ShiftScheduleActivity verified"
+    pass_scenario "UI Alarms tab, WorkdayTypeActivity, holiday-only save, and inline shift two-card Save verified"
 }
 
 scenario_f() {
