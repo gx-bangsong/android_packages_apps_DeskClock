@@ -436,7 +436,6 @@
     <string name="workday_type_shift">轮班制</string>
     <string name="workday_ring_on_holiday_title">仅法定节假日响铃</string>
     <string name="workday_ring_on_holiday_summary">忽略工作日类型和轮班，只在法定节假日响铃，其他日子都不响</string>
-    <string name="workday_type_customize_title">自定义</string>
     <string name="workday_type_save">保存</string>
     <string name="workday_type_shift_day">轮班制第%1$s天，共%2$s天</string>
     <string name="workday_type_shift_summary">进入轮班制编辑页面，配置轮班周期和每日开关</string>

@@ -94,6 +94,7 @@
                 app:cardElevation="0dp"
                 app:strokeColor="?attr/colorOutline"
                 app:strokeWidth="1dp"
+                app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/workday_type_section_title"
@@ -108,47 +109,6 @@
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp"
                     android:showDividers="middle" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                android:id="@+id/workday_type_customize_title"
-                style="@style/WorkdayTypeSectionTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:paddingStart="16dp"
-                android:paddingTop="20dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="12dp"
-                android:text="@string/workday_type_customize_title"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/workday_type_card"
-                app:layout_constraintWidth_max="@dimen/workday_type_content_max_width" />
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/workday_type_customize_card"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                app:cardCornerRadius="28dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutline"
-                app:strokeWidth="1dp"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/workday_type_customize_title"
-                app:layout_constraintWidth_max="@dimen/workday_type_content_max_width">
-
-                <LinearLayout
-                    android:id="@+id/workday_type_customize_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingTop="8dp"
-                    android:paddingBottom="8dp" />
             </com.google.android.material.card.MaterialCardView>
 
         </androidx.constraintlayout.widget.ConstraintLayout>

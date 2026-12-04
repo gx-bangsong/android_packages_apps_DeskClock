@@ -1076,7 +1076,6 @@
     <string name="workday_type_shift">Shift rotation</string>
     <string name="workday_ring_on_holiday_title">Only ring on legal holidays</string>
     <string name="workday_ring_on_holiday_summary">Ignore the workday type and the rotation: ring on legal holidays and on no other day</string>
-    <string name="workday_type_customize_title">Customize</string>
     <string name="workday_type_save">Save</string>
     <string name="workday_type_shift_day">Shift rotation day %1$s of %2$s</string>
     <string name="workday_type_shift_summary">Configure a repeating shift cycle schedule</string>

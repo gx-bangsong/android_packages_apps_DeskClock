@@ -90,7 +90,7 @@ public final class WorkdayTypeActivity extends FragmentActivity {
     private boolean mShiftChosen;
 
     /**
-     * The "only ring on legal holidays" row in the Customize card. While it is on the alarm is
+     * The "only ring on legal holidays" row, the last row of the options card. While it is on the alarm is
      * holiday-only: the workday type and the shift rotation are ignored and the options above
      * are dimmed.
      */
@@ -137,13 +137,11 @@ public final class WorkdayTypeActivity extends FragmentActivity {
             list.addView(row);
         }
 
-        // The holiday-only option sits in its own card below the five options.
-        final LinearLayout customizeList = findViewById(R.id.workday_type_customize_list);
-        mRingOnHolidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, customizeList,
-                false);
+        // The holiday-only option is the last row of the same card, below the five options.
+        mRingOnHolidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, list, false);
         mRingOnHolidaySwitch = mRingOnHolidayRow.findViewById(R.id.workday_ring_on_holiday_switch);
         mRingOnHolidayRow.setOnClickListener(v -> onRingOnHolidayToggled());
-        customizeList.addView(mRingOnHolidayRow);
+        list.addView(mRingOnHolidayRow);
 
         // Stage the stored configuration once; nothing is written until Save.
         final Alarm alarm = mAlarmId == Alarm.INVALID_ID
