@@ -74,8 +74,11 @@ tap_xy() { adb shell input tap "$1" "$2" >/dev/null 2>&1; }
 # was just saved. ui.py re-dumps on every selector, and on this image a dump takes
 # up to a minute, so that is only used as a fallback.
 tap_from_dump() { # <slug> <text> [occurrence]
-    local slug="$1" needle="$2" which="${3:-0}" coords
-    coords=$(python3 - "$OUT/$slug.xml" "$needle" "$which" <<'PYEOF'
+    local slug="$1" needle="$2" which="${3:-0}" coords path
+    # shot() prefixes every file with a step number, so match the newest one.
+    path=$(ls -t "$OUT"/*_"$slug".xml 2>/dev/null | head -1)
+    [ -n "$path" ] || { echo "no dump for $slug"; return 1; }
+    coords=$(python3 - "$path" "$needle" "$which" <<'PYEOF'
 import sys
 import xml.etree.ElementTree as ET
 path, needle, which = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -146,8 +149,9 @@ fi
 # Fallback: the Digital Wellbeing dashboard reached from the settings list.
 if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; then
     note "search did not land on bedtime mode; navigating the settings list"
-    adb shell input keyevent 4 >/dev/null 2>&1 || true
-    sleep 2
+    # Back out of the search results only - do not leave Settings entirely.
+    adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
+    sleep 4
     scroll_to_bottom 2000 12
     shot "settings_bottom"
     dump_texts "settings_bottom"
