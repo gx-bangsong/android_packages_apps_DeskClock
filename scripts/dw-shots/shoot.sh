@@ -60,8 +60,13 @@ end = data.find("</hierarchy>")
 if end < 0:
     sys.exit(1)
 root = ET.fromstring(data[:end + len("</hierarchy>")])
-hits = [n for n in root.iter("node")
-        if needle in (n.get("text") or "") or needle in (n.get("content-desc") or "")]
+if needle.startswith("id:"):
+    # Exact resource-id match, for labels that also occur inside longer sentences.
+    hits = [n for n in root.iter("node")
+            if (n.get("resource-id") or "").endswith(needle[3:])]
+else:
+    hits = [n for n in root.iter("node")
+            if needle in (n.get("text") or "") or needle in (n.get("content-desc") or "")]
 if not hits:
     sys.exit(1)
 if which >= len(hits):
@@ -125,7 +130,7 @@ if tap_from_dump "bedtime_setup" "Done" 0; then
     dump_texts "after_done"
     # Done asks for usage and sensor access first. The emulator is a throwaway device,
     # so accept it to reach the configured page.
-    if tap_from_dump "after_done" "Allow" 0; then
+    if tap_from_dump "after_done" "id:opt_in_allow_button" 0; then
         note "accepted the data access prompt"
         sleep 8
     fi
