@@ -19,6 +19,7 @@ exists exits 0 when a node is present, 1 on timeout.
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -27,6 +28,11 @@ import xml.etree.ElementTree as ET
 
 SCREEN_H = 1920
 SCREEN_W = 720
+
+# uiautomator waits for the UI to go idle. Images with Google services running can
+# take much longer to settle than a stripped aosp_atd build, so the dump timeout is
+# configurable through the environment.
+DUMP_TIMEOUT = int(os.environ.get("UI_DUMP_TIMEOUT", "15"))
 
 
 def sh(*args, timeout=60):
@@ -43,11 +49,12 @@ def dump_xml():
     # (aosp_atd) may not provide; the tool prints a banner line before the XML.
     # uiautomator waits for the UI to go idle, so a short, hard timeout keeps a
     # never-idle screen from stalling the whole selector loop.
-    out = sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty", timeout=15)
+    out = sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty", timeout=DUMP_TIMEOUT)
     idx = out.find("<?xml")
     if idx >= 0:
         return out[idx:]
-    sh("adb", "shell", "uiautomator", "dump", "/data/local/tmp/alarm-test-ui.xml", timeout=15)
+    sh("adb", "shell", "uiautomator", "dump", "/data/local/tmp/alarm-test-ui.xml",
+           timeout=DUMP_TIMEOUT)
     return sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml")
 
 
