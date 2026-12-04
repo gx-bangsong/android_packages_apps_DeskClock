@@ -236,8 +236,10 @@ public class ShiftSchedulerTest {
 
     @Test
     public void ringOnHolidayLeavesOrdinaryRestDaysSilent() {
-        // The day after the holiday is an ordinary rest day for the cycle: no ring.
+        // Cycle day 7 (the last one) is disabled. It contains the holiday on 2026-05-01 and
+        // comes round again on 2026-05-08, which is an ordinary rest day: no ring.
         final ShiftSchedule schedule = schedule(7, true, true, true, true, true, true, true, false);
-        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), true, HOLIDAYS));
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), true, HOLIDAYS));
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), HOLIDAYS));
     }
 }
