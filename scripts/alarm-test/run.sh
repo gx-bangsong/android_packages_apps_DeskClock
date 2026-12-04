@@ -229,14 +229,15 @@ VALUES ($y, $mon, $d, $h, $m, 1, 'alarm-test', 'content://settings/system/alarm_
     launch_app
     sleep 4
     adb logcat -c
-    out="$(adb shell am broadcast --receiver-foreground -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
-    note "BOOT_COMPLETED broadcast: ${out:0:200}"
-    if ! logcat_wait_for 'Fixing alarm instances' 30; then
-        note "BOOT_COMPLETED wait timed out, retrying with TIME_SET"
-        out="$(adb shell am broadcast --receiver-foreground -a android.intent.action.TIME_SET -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
-        note "TIME_SET broadcast: ${out:0:200}"
+    local boot_out upd_out
+    boot_out="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+    note "BOOT_COMPLETED broadcast: ${boot_out:0:200}"
+    if ! logcat_wait_for 'Fixing alarm instances' 20; then
+        note "BOOT_COMPLETED did not log within 20s; sending UPDATE_ALARM foreground broadcast"
+        upd_out="$(adb shell am broadcast --receiver-foreground -a org.codeaurora.poweroffalarm.action.UPDATE_ALARM -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+        note "UPDATE_ALARM broadcast: ${upd_out:0:200}"
         if ! logcat_wait_for 'Fixing alarm instances' 25; then
-            annotate_error "boot reschedule did not run (broadcast: ${out:0:250}); app logcat: $(logcat_app_tail)"
+            annotate_error "boot reschedule did not run (BOOT: ${boot_out:0:180}; UPD: ${upd_out:0:180}); app logcat: $(logcat_app_tail)"
             crash_report
             return 1
         fi
