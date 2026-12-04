@@ -28,7 +28,7 @@ SCREEN_W = 720
 # uiautomator waits for the UI to go idle. Images with Google services running can
 # take much longer to settle than a stripped aosp_atd build, so the dump timeout is
 # configurable through the environment.
-DUMP_TIMEOUT = int(os.environ.get("UI_DUMP_TIMEOUT", "15"))
+DUMP_TIMEOUT = int(os.environ.get("UI_DUMP_TIMEOUT", "25"))
 
 
 def sh(*args, timeout=60):
@@ -40,6 +40,21 @@ def sh(*args, timeout=60):
         return ""
 
 
+def extract_xml(out):
+    """Extracts the <hierarchy>...</hierarchy> XML document, stripping any uiautomator banner/trailer."""
+    if not out:
+        return ""
+    start = out.find("<?xml")
+    if start < 0:
+        start = out.find("<hierarchy")
+    if start < 0:
+        return ""
+    end = out.find("</hierarchy>", start)
+    if end < 0:
+        return ""
+    return out[start:end + len("</hierarchy>")]
+
+
 def dump_xml_anywhere():
     """Runs the dump without an explicit path, which stores it in /sdcard.
 
@@ -47,29 +62,27 @@ def dump_xml_anywhere():
     path is used when the first attempt produced no XML at all.
     """
     out = sh("adb", "exec-out", "uiautomator", "dump", timeout=DUMP_TIMEOUT)
-    idx = out.find("<?xml")
-    if idx >= 0:
-        return out[idx:]
+    xml = extract_xml(out)
+    if xml:
+        return xml
     match = re.search(r"dumped to:?\s*(\S+\.xml)", out)
     if match:
-        return sh("adb", "exec-out", "cat", match.group(1), timeout=DUMP_TIMEOUT)
+        return extract_xml(sh("adb", "exec-out", "cat", match.group(1), timeout=DUMP_TIMEOUT))
     return ""
 
 
 def dump_xml():
     # /dev/tty avoids any dependency on emulated storage, which stripped test images
-    # (aosp_atd) may not provide; the tool prints a banner line before the XML.
-    # uiautomator waits for the UI to go idle, so a short, hard timeout keeps a
-    # never-idle screen from stalling the whole selector loop.
-    out = sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty", timeout=DUMP_TIMEOUT)
-    idx = out.find("<?xml")
-    if idx >= 0:
-        return out[idx:]
+    # (aosp_atd) may not provide; uiautomator prints a trailing "UI hierchary dumped to: ..."
+    # line after </hierarchy>, so extract_xml trims it before ET parsing.
+    xml = extract_xml(sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty", timeout=DUMP_TIMEOUT))
+    if xml:
+        return xml
     sh("adb", "shell", "uiautomator", "dump", "/data/local/tmp/alarm-test-ui.xml",
        timeout=DUMP_TIMEOUT)
-    out = sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml")
-    if "<?xml" in out:
-        return out
+    xml = extract_xml(sh("adb", "exec-out", "cat", "/data/local/tmp/alarm-test-ui.xml"))
+    if xml:
+        return xml
     return dump_xml_anywhere()
 
 
@@ -173,17 +186,22 @@ def wait_absent(args):
 
 def cmd_texts():
     """Print visible texts for diagnostics (used on UI failures)."""
+    xml = dump_xml()
+    if not xml:
+        print("EMPTY_XML")
+        return 1
     nodes = []
     try:
-        root = ET.fromstring(dump_xml())
+        root = ET.fromstring(xml)
         for node in root.iter("node"):
             text = node.get("text") or ""
             desc = node.get("content-desc") or ""
             rid = (node.get("resource-id") or "").split("/")[-1]
             if text or desc or rid:
                 nodes.append(f"{text!r}/{desc!r}/{rid}@{node.get('bounds', '')}")
-    except ET.ParseError:
-        pass
+    except ET.ParseError as e:
+        print(f"PARSE_ERR: {e}")
+        return 1
     for line in nodes[:40]:
         print(line)
     return 0

@@ -263,10 +263,11 @@ verify_scheduled() {
         fi
         sleep 3
     done
-    local db_state clock_logs
+    local db_state sched_trace clock_logs
     db_state="tpl=[$(db_query 'SELECT _id,hour,minutes,daysofweek,enabled,workday_type,ring_on_holiday FROM alarm_templates;')] inst=[$(db_query 'SELECT _id,year,month,day,hour,minutes,alarm_state,alarm_id FROM alarm_instances;')] hol=[$(db_query 'SELECT name,start_date,end_date,comp_days FROM holiday;')]"
-    clock_logs="$(adb logcat -d 2>/dev/null | grep -iE 'AlarmClock|HolidayRepository|AlarmInitReceiver|Workday' | tail -n 30 | tr '\n' '|' | tail -c 1200)"
-    annotate_error "no AlarmManager entries for the app; db: ${db_state:0:500}; logs: ${clock_logs}"
+    sched_trace="$(adb logcat -d 2>/dev/null | grep -iE 'Holiday dataset|Workday policy|No valid|Fixing alarm|AlarmInitReceiver|A time change|Deleting instance|Disabling parent|Creating new|Found instance' | tail -n 20 | tr '\n' '|' | tail -c 900)"
+    clock_logs="$(adb logcat -d 2>/dev/null | grep -iE 'AlarmClock|HolidayRepository|AlarmInitReceiver|Workday' | tail -n 15 | tr '\n' '|' | tail -c 600)"
+    annotate_error "no AlarmManager entries for the app; db: ${db_state:0:450}; sched: ${sched_trace}; tail: ${clock_logs}"
     crash_report
     return 1
 }
