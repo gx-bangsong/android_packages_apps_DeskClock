@@ -60,6 +60,12 @@
         <item name="android:lineSpacingExtra">2dp</item>
     </style>
 
+    <style name="WorkdayTypeCardTitle">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
     <style name="WorkdayTypeSectionTitle">
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>

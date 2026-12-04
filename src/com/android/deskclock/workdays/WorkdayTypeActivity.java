@@ -39,7 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lets the user pick the workday type of a single alarm, or make it holiday-only. Changes are staged on the page and written only when the user taps Save at the bottom.
+ * Lets the user pick the workday type of a single alarm, or make it holiday-only. Changes are
+ * staged on the page and written only when the user taps Save at the bottom.
  * Choosing "shift rotation" and saving then opens the shift schedule editor
  * ({@link ShiftScheduleActivity}).
  */
@@ -90,9 +91,9 @@ public final class WorkdayTypeActivity extends FragmentActivity {
     private boolean mShiftChosen;
 
     /**
-     * The "only ring on legal holidays" row, the last row of the options card. While it is on the alarm is
-     * holiday-only: the workday type and the shift rotation are ignored and the options above
-     * are dimmed.
+     * The "only ring on legal holidays" row, below the divider in the options card. While it is
+     * on, the alarm is holiday-only: the workday type and the shift rotation are ignored and the
+     * options above are dimmed.
      */
     private View mRingOnHolidayRow;
     private MaterialSwitch mRingOnHolidaySwitch;
@@ -137,11 +138,13 @@ public final class WorkdayTypeActivity extends FragmentActivity {
             list.addView(row);
         }
 
-        // The holiday-only option is the last row of the same card, below the five options.
-        mRingOnHolidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, list, false);
+        // The holiday-only toggle sits in the same card, below the divider under the options.
+        final LinearLayout holidayList = findViewById(R.id.workday_type_holiday_list);
+        mRingOnHolidayRow = inflater.inflate(R.layout.workday_ring_on_holiday, holidayList,
+                false);
         mRingOnHolidaySwitch = mRingOnHolidayRow.findViewById(R.id.workday_ring_on_holiday_switch);
         mRingOnHolidayRow.setOnClickListener(v -> onRingOnHolidayToggled());
-        list.addView(mRingOnHolidayRow);
+        holidayList.addView(mRingOnHolidayRow);
 
         // Stage the stored configuration once; nothing is written until Save.
         final Alarm alarm = mAlarmId == Alarm.INVALID_ID
