@@ -18,6 +18,7 @@ package com.android.deskclock.workdays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -207,5 +208,41 @@ public class ShiftSchedulerTest {
                 now, null);
         // Without holiday data nothing is skipped.
         assertEquals(LocalDateTime.of(2026, 5, 1, 9, 39), next);
+    }
+
+    @Test
+    public void ringOnHolidayTurnsAnAllRestCycleIntoAHolidayOnlyAlarm() {
+        // All seven cycle days are rest days. Without the option there is no firing time at all.
+        final ShiftSchedule rest = schedule(7, true, false, false, false, false, false, false,
+                false, false);
+        final LocalDateTime now = LocalDate.of(2026, 4, 28).atTime(9, 0);
+        assertNull(ShiftScheduler.nextAlarmTime(rest, LocalTime.of(7, 30), now, HOLIDAYS));
+        // With the option the next legal holiday (2026-05-01) rings, and nothing before it.
+        final LocalDateTime next = ShiftScheduler.nextAlarmTime(rest, LocalTime.of(7, 30), now,
+                true, HOLIDAYS);
+        assertNotNull(next);
+        assertEquals(LocalDate.of(2026, 5, 1), next.toLocalDate());
+        assertEquals(LocalTime.of(7, 30), next.toLocalTime());
+    }
+
+    @Test
+    public void ringOnHolidayRingsOnAHolidayThatFallsOnARestDay() {
+        // Day 7 (2026-05-01) is disabled in the cycle and is also a legal holiday.
+        final ShiftSchedule schedule = schedule(7, true, true, true, true, true, true, true, false);
+        final LocalDateTime now = LocalDate.of(2026, 4, 30).atTime(9, 0);
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 1), HOLIDAYS));
+        assertTrue(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 1), true, HOLIDAYS));
+    }
+
+    @Test
+    public void ringOnHolidayLeavesOrdinaryRestDaysSilent() {
+        // Cycle day 7 (the last one) is disabled. It contains the holiday on 2026-05-01 and
+        // comes round again on 2026-05-08, which is an ordinary rest day: no ring.
+        final ShiftSchedule schedule = schedule(7, true, true, true, true, true, true, true, false);
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), true, HOLIDAYS));
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 8), HOLIDAYS));
+        // Holiday-only: an enabled cycle day (2026-05-02, cycle day 1) is silent too.
+        assertFalse(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), true, HOLIDAYS));
+        assertTrue(ShiftScheduler.isWorkday(schedule, LocalDate.of(2026, 5, 2), HOLIDAYS));
     }
 }

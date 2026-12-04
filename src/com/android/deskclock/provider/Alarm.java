@@ -77,6 +77,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             SHIFT_CYCLE_DAYS,
             SHIFT_START_DATE,
             SHIFT_SKIP_HOLIDAY,
+            RING_ON_HOLIDAY,
             SHIFT_DAYS_MASK,
             SHIFT_TIMES,
     };
@@ -106,6 +107,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_CYCLE_DAYS,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_START_DATE,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_SKIP_HOLIDAY,
+            ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + RING_ON_HOLIDAY,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_DAYS_MASK,
             ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + SHIFT_TIMES,
     };
@@ -159,6 +161,7 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         values.put(SHIFT_CYCLE_DAYS, alarm.shiftCycleDays);
         values.put(SHIFT_START_DATE, alarm.shiftStartDate);
         values.put(SHIFT_SKIP_HOLIDAY, alarm.shiftSkipHoliday ? 1 : 0);
+        values.put(RING_ON_HOLIDAY, alarm.ringOnHoliday ? 1 : 0);
         values.put(SHIFT_DAYS_MASK, alarm.shiftDaysMask == null ? "" : alarm.shiftDaysMask);
         values.put(SHIFT_TIMES, alarm.shiftTimes == null ? "" : alarm.shiftTimes);
         if (alarm.alert == null) {
@@ -321,6 +324,15 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
      */
     public int workdayType = WorkdayType.NONE;
 
+    /**
+     * Whether this alarm rings on legal holidays, overriding the workday policy's holiday rule.
+     *
+     * <p>Legal holidays are silent for every workday type by default. With this set the alarm
+     * is holiday-only: it rings on legal holidays and on no other day, whatever the workday type,
+     * weekly pattern or shift rotation says.</p>
+     */
+    public boolean ringOnHoliday;
+
     /** The number of days in one shift-rotation cycle; used only for {@link WorkdayType#SHIFT}. */
     public int shiftCycleDays = ShiftSchedule.DEFAULT_CYCLE_DAYS;
 
@@ -393,6 +405,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         shiftStartDate = index >= 0 ? c.getString(index) : "";
         index = c.getColumnIndex(SHIFT_SKIP_HOLIDAY);
         shiftSkipHoliday = index >= 0 && c.getInt(index) == 1;
+        index = c.getColumnIndex(RING_ON_HOLIDAY);
+        ringOnHoliday = index >= 0 && c.getInt(index) == 1;
         index = c.getColumnIndex(SHIFT_DAYS_MASK);
         shiftDaysMask = index >= 0 ? c.getString(index) : "";
         index = c.getColumnIndex(SHIFT_TIMES);
@@ -509,10 +523,17 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             nextInstanceTime.add(Calendar.DAY_OF_YEAR, 1);
         }
 
-        // The day of the week might be invalid, so find next valid one
-        final int addDays = daysOfWeek.getDistanceToNextDay(nextInstanceTime);
-        if (addDays > 0) {
-            nextInstanceTime.add(Calendar.DAY_OF_WEEK, addDays);
+        // Workday-aware alarms (anything but NONE/SHIFT) must not snap to the weekly
+        // repeat pattern here: make-up workdays are weekend days that usually are not part
+        // of the weekly pattern, so snapping first would skip them before WorkdayPolicy
+        // could approve them. WorkdayPolicy still honors the weekly pattern on ordinary days.
+        if ((workdayType == WorkdayType.NONE || workdayType == WorkdayType.SHIFT)
+                && !ringOnHoliday) {
+            // The day of the week might be invalid, so find next valid one
+            final int addDays = daysOfWeek.getDistanceToNextDay(nextInstanceTime);
+            if (addDays > 0) {
+                nextInstanceTime.add(Calendar.DAY_OF_WEEK, addDays);
+            }
         }
 
         // Daylight Savings Time can alter the hours and minutes when adjusting the day above.
@@ -532,19 +553,22 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
         if (workdayType == WorkdayType.SHIFT) {
             final LocalDateTime now = toLocalDateTime(currentTime);
             final LocalDateTime next = ShiftScheduler.nextAlarmTime(createShiftSchedule(),
-                    LocalTime.of(hour, minutes), now, HolidayRepository.getProvider());
+                    LocalTime.of(hour, minutes), now, ringOnHoliday,
+                    HolidayRepository.getProvider());
             return next == null ? null : fromLocalDateTime(next, currentTime.getTimeZone());
         }
 
-        // The other workday types refine the weekly repeat pattern; they are only meaningful for
-        // repeating alarms. One-time alarms are unaffected.
-        if (workdayType == WorkdayType.NONE || !daysOfWeek.isRepeating()) {
+        // Holiday-only alarms ignore the weekly pattern and the workday type, so they search
+        // for the next legal holiday even for plain alarms.
+        if (!ringOnHoliday && (workdayType == WorkdayType.NONE || !daysOfWeek.isRepeating())) {
+            // The other workday types refine the weekly repeat pattern; they are only meaningful
+            // for repeating alarms. One-time alarms are unaffected.
             return nextInstanceTime;
         }
 
         for (int i = 0; i < MAX_WORKDAY_SEARCH_DAYS; i++) {
             if (WorkdayPolicy.shouldRing(workdayType, toLocalDate(nextInstanceTime),
-                    daysOfWeek.getBits(), HolidayRepository.getProvider())) {
+                    daysOfWeek.getBits(), ringOnHoliday, HolidayRepository.getProvider())) {
                 return nextInstanceTime;
             }
             nextInstanceTime.add(Calendar.DAY_OF_YEAR, 1);
@@ -554,7 +578,8 @@ public final class Alarm implements Parcelable, ClockContract.AlarmsColumns {
             nextInstanceTime.set(Calendar.SECOND, 0);
             nextInstanceTime.set(Calendar.MILLISECOND, 0);
         }
-        return nextInstanceTime;
+        // Holiday-only with no legal holiday in the search window: there is no firing time.
+        return ringOnHoliday ? null : nextInstanceTime;
     }
 
     /**

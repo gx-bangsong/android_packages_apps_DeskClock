@@ -165,6 +165,16 @@ public final class ClockContract {
         String SHIFT_SKIP_HOLIDAY = "shift_skip_holiday";
 
         /**
+         * Whether this alarm rings on legal holidays. Legal holidays normally never ring for
+         * workday alarms - they are always skipped by the workday policy and by shift alarms
+         * with holiday skipping enabled. When this is set the alarm is holiday-only: it rings on
+         * legal holidays and nowhere else, ignoring the workday type, the weekly pattern and the
+         * shift rotation.
+         * <p>Type: BOOLEAN</p>
+         */
+        String RING_ON_HOLIDAY = "ring_on_holiday";
+
+        /**
          * The per-day enabled state of the shift cycle encoded as a string of '1' and '0'
          * characters (index 0 = day 1 of the cycle); used only when {@link #WORKDAY_TYPE} is
          * {@link com.android.deskclock.workdays.WorkdayType#SHIFT}.

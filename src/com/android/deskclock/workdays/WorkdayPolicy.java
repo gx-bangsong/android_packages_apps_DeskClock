@@ -58,6 +58,24 @@ public final class WorkdayPolicy {
      */
     public static boolean shouldRing(int workdayType, LocalDate date, int daysOfWeekBits,
             HolidayProvider holidays) {
+        return shouldRing(workdayType, date, daysOfWeekBits, false, holidays);
+    }
+
+    /**
+     * @param workdayType one of the {@link WorkdayType} constants
+     * @param date the date to check
+     * @param daysOfWeekBits the alarm's weekly repeat pattern bitset (Weekdays encoding)
+     * @param ringOnHoliday holiday-only mode: when {@code true} the alarm rings on legal holidays
+     *                      and nowhere else, ignoring the workday type and the weekly pattern
+     * @param holidays holiday information, may be null if no data is available
+     * @return {@code true} if the alarm should ring on {@code date}
+     */
+    public static boolean shouldRing(int workdayType, LocalDate date, int daysOfWeekBits,
+            boolean ringOnHoliday, HolidayProvider holidays) {
+        if (ringOnHoliday) {
+            // Holiday-only: workdays, make-up workdays and the weekly pattern are all silent.
+            return holidays != null && holidays.isLegalHoliday(date);
+        }
         if (workdayType == WorkdayType.NONE) {
             return true;
         }
