@@ -53,33 +53,43 @@ grep -iE "Activity|bedtime" "$DW_DUMP" | head -40 || true
 # 1. Home screen, for orientation.
 shot "home"
 
-# 2. Digital Wellbeing, straight from its launcher entry.
-note "launching Digital Wellbeing"
-adb shell monkey -p com.google.android.apps.wellbeing \
-    -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-sleep 6
-shot "wellbeing_launch"
+# 2. Bedtime mode. The package resolver table exposes a dedicated entry point,
+#    which is far more reliable than tapping through the launcher or Settings.
+dump_texts() { # <slug>
+    adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed -n '/<?xml/,$p' \
+        | grep -oE 'text="[^"]+"' | sed 's/text="//;s/"$//' | grep -v '^$' | head -40 \
+        > "$OUT/$1.txt" 2>/dev/null || true
+    echo "texts: $(tr '\n' '|' < "$OUT/$1.txt" 2>/dev/null)"
+}
 
-# 3. Bedtime mode entry. The label differs by version ("Bedtime mode",
-#    "Bedtime routine"), so try both plus a scroll before giving up.
-if ! python3 "$UI" tap --contains "Bedtime" --timeout 15; then
-    adb shell input swipe 360 1200 360 700 300
-    sleep 1
-    python3 "$UI" tap --contains "Bedtime" --timeout 15 || true
-fi
-sleep 4
+note "opening bedtime settings"
+adb shell am start -a android.settings.BEDTIME_SETTINGS >/dev/null 2>&1 || true
+sleep 8
 shot "bedtime_mode"
+dump_texts "bedtime_mode"
 
-# 4. "Based on schedule" opens the start/end time and weekday selector - the part
-#    that matters as a reference for workday alarm settings.
-if python3 "$UI" tap --contains "Based on schedule" --timeout 10; then
-    sleep 3
-    shot "bedtime_schedule"
-    # The weekday row is below the times; scroll a little so it is fully visible.
-    adb shell input swipe 360 1100 360 900 300
-    sleep 2
-    shot "bedtime_schedule_weekdays"
+# 3. Fallbacks if the action did not resolve: the two activities that host it.
+if ! grep -qiE "bedtime|sleep|wind down" "$OUT/bedtime_mode.txt" 2>/dev/null; then
+    note "falling back to WindDownEntryActivity"
+    adb shell am start -n com.google.android.apps.wellbeing/.winddown.ui.WindDownEntryActivity \
+        >/dev/null 2>&1 || true
+    sleep 6
+    shot "bedtime_mode_fallback"
+    dump_texts "bedtime_mode_fallback"
 fi
+
+# 4. The schedule editor: the start/end times and weekday selector are the part
+#    that is a reference for workday alarm settings. Labels vary by version, so
+#    try the likely ones in order.
+for label in "Based on schedule" "Schedule" "Bedtime routine" "Custom"; do
+    if python3 "$UI" tap --contains "$label" --timeout 6 --no-scroll; then
+        note "opened schedule via \"$label\""
+        sleep 5
+        shot "bedtime_schedule"
+        dump_texts "bedtime_schedule"
+        break
+    fi
+done
 
 # 5. The same screen reached through Settings, which is how most users get there.
 note "opening Settings > Digital Wellbeing"
