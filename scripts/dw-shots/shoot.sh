@@ -14,6 +14,9 @@ set -u
 OUT="${1:-/tmp/dw-shots}"
 UI="$(dirname "$0")/../alarm-test/ui.py"
 mkdir -p "$OUT"
+# Everything the capture does is also written next to the screenshots, so a run
+# that cannot reach the app still explains why.
+exec > >(tee "$OUT/capture.log") 2>&1
 
 step=0
 shot() { # <slug>

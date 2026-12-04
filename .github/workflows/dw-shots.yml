@@ -56,30 +56,16 @@ jobs:
         run: |
           set -euo pipefail
           SRC=docs/ui-reference/digital-wellbeing-bedtime
-          if [ ! -d "$SRC" ]; then
-            echo "nothing captured"; exit 0
+          if [ ! -d "$SRC" ] || [ -z "$(ls -A "$SRC")" ]; then
+            echo "::error::nothing was captured"; exit 0
           fi
-          OWNER_REPO="${{ github.repository }}"
-          BRANCH=ci/dw-shots
-          # Make sure the target branch exists, based on the current commit.
-          if ! gh api "repos/$OWNER_REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
-            BASE_SHA=$(git rev-parse HEAD)
-            gh api "repos/$OWNER_REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$BASE_SHA" >/dev/null
-          fi
-          REF_SHA=$(gh api "repos/$OWNER_REPO/git/ref/heads/$BRANCH" --jq .object.sha)
-          BASE_TREE=$(gh api "repos/$OWNER_REPO/git/commits/$REF_SHA" --jq .tree.sha)
-          # One blob per captured file, then a single tree/commit for the branch.
-          ENTRIES="[]"
-          for f in "$SRC"/*; do
-            [ -f "$f" ] || continue
-            BLOB=$(gh api "repos/$OWNER_REPO/git/blobs" \
-              -f content="$(base64 -w0 "$f")" -f encoding=base64 --jq .sha)
-            ENTRIES=$(echo "$ENTRIES" | jq --arg p "$f" --arg s "$BLOB" '. + [{path:$p, mode:"100644", type:"blob", sha:$s}]')
-          done
-          TREE=$(gh api "repos/$OWNER_REPO/git/trees" \
-            -f base_tree="$BASE_TREE" -f tree="$ENTRIES" --jq .sha)
-          COMMIT=$(gh api "repos/$OWNER_REPO/git/commits" \
-            -f message="ci: bedtime mode screenshots from the emulator" \
-            -f tree="$TREE" -f parents="[\"$REF_SHA\"]" --jq .sha)
-          gh api "repos/$OWNER_REPO/git/refs/heads/$BRANCH" -X PATCH -f sha="$COMMIT" >/dev/null
-          echo "::notice::screenshots published to $BRANCH ($COMMIT)"
+          # A dedicated branch keeps the capture branch buildable and lets the
+          # screenshots be read through the contents API.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B ci/dw-shots
+          git add -f "$SRC"
+          git commit -q -m "ci: bedtime mode screenshots from the emulator"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            HEAD:refs/heads/ci/dw-shots
+          echo "::notice::screenshots published to ci/dw-shots"
