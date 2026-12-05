@@ -21,19 +21,20 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="88dp"
+    android:minHeight="76dp"
     android:orientation="horizontal"
     android:paddingStart="8dp"
     android:paddingTop="12dp"
-    android:paddingEnd="16dp"
+    android:paddingEnd="20dp"
     android:paddingBottom="12dp">
 
-    <!-- AOSP Settings places the selector before the descriptive copy. -->
+    <!-- 8dp + 24dp button center aligns the radio circle at 32dp under the card header icon;
+         8dp trailing margin places option text cleanly at 64dp under the card title. -->
     <com.google.android.material.radiobutton.MaterialRadioButton
         android:id="@+id/workday_option_radio"
         android:layout_width="48dp"
         android:layout_height="48dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginEnd="8dp"
         android:clickable="false"
         android:focusable="false"
         android:gravity="center"

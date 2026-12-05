@@ -20,6 +20,7 @@ import android.content.SharedPreferences;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,17 +37,52 @@ final class QuickTimerDAO {
     /** Key to a preference that stores the id to assign to the next quick timer. */
     private static final String NEXT_QUICK_TIMER_ID = "next_quick_timer_id";
 
+    /** Key to a preference tracking whether default quick timer presets have been seeded. */
+    private static final String DEFAULTS_SEEDED = "quick_timers_defaults_seeded";
+
     /** Prefix for a key to a preference that stores the duration of a quick timer. */
     private static final String DURATION = "quick_timer_duration_";
 
     /** Prefix for a key to a preference that stores the label of a quick timer. */
     private static final String LABEL = "quick_timer_label_";
 
+    /** Duration and label specification used to seed default quick timers on first run. */
+    static final class PresetSpec {
+        final long durationMillis;
+        final String label;
+
+        PresetSpec(long durationMillis, String label) {
+            this.durationMillis = durationMillis;
+            this.label = label;
+        }
+    }
+
     private QuickTimerDAO() {}
 
     /**
+     * Loads persisted quick timers in creation order; on first launch (when defaults have not yet
+     * been seeded and no presets exist), seeds {@code defaultPresets} and records completion so
+     * deleting defaults later does not resurrect them.
+     */
+    static List<QuickTimer> loadOrSeedQuickTimers(
+            SharedPreferences prefs, List<PresetSpec> defaultPresets) {
+        final List<QuickTimer> quickTimers = getQuickTimers(prefs);
+        if (!prefs.getBoolean(DEFAULTS_SEEDED, false)) {
+            if (quickTimers.isEmpty() && defaultPresets != null) {
+                for (PresetSpec spec : defaultPresets) {
+                    if (spec.durationMillis > 0L) {
+                        quickTimers.add(addQuickTimer(prefs, spec.durationMillis, spec.label));
+                    }
+                }
+            }
+            prefs.edit().putBoolean(DEFAULTS_SEEDED, true).apply();
+        }
+        return quickTimers;
+    }
+
+    /**
      * @param prefs the preferences to read
-     * @return the quick timers from permanent storage
+     * @return the quick timers from permanent storage, sorted by ascending preset id
      */
     static List<QuickTimer> getQuickTimers(SharedPreferences prefs) {
         final Set<String> ids = prefs.getStringSet(QUICK_TIMER_IDS, Collections.emptySet());
@@ -65,6 +101,7 @@ final class QuickTimerDAO {
             final String label = prefs.getString(LABEL + id, "");
             quickTimers.add(new QuickTimer(id, duration, label));
         }
+        Collections.sort(quickTimers, Comparator.comparingLong(q -> q.id));
         return quickTimers;
     }
 

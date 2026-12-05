@@ -16,11 +16,8 @@
   -->
 
 <!--
-  "Ring on legal holidays" row, shown below the five workday options.
-
-  Follows the nesting Digital Wellbeing uses for the content that belongs to a
-  selected radio option (Bedtime mode > Based on schedule): the toggle is indented
-  past the option radios and a hairline divider separates it from the list above.
+  "Only ring on legal holidays" row inside Card 1, aligned to the card's 20dp/32dp/64dp
+  icon-and-text grid and separated from the radio list above by whitespace rather than a line.
 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -33,18 +30,18 @@
     android:gravity="center_vertical"
     android:minHeight="72dp"
     android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingTop="12dp"
-    android:paddingEnd="16dp"
-    android:paddingBottom="12dp">
+    android:paddingStart="20dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="14dp">
 
     <ImageView
         android:layout_width="24dp"
         android:layout_height="24dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginEnd="20dp"
         android:contentDescription="@null"
         android:src="@drawable/ic_alarm"
-        android:tint="?attr/colorOnSurface" />
+        android:tint="?attr/colorOnSurfaceVariant" />
 
     <LinearLayout
         android:layout_width="0dp"

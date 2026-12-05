@@ -17,11 +17,70 @@ name: alarm-test
 # up duplicate runs; a running matrix is never cancelled mid-scenario.
 on: [pull_request, workflow_dispatch]
 
+permissions:
+  contents: read
+  checks: write
+
 concurrency:
   group: alarm-test-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  ui-screenshots:
+    name: UI screenshots (pixel_7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run UI scenario on pixel_7
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none
+          disable-animations: true
+          script: bash scripts/alarm-test/ui_shots.sh
+
+      - name: Publish UI screenshots to check-runs
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/alarm-test/publish_shots.py \
+            --repo "${{ github.repository }}" \
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --dir scripts/alarm-test/logs
+
+      - name: Upload pixel_7 UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-screenshots-pixel7
+          path: scripts/alarm-test/logs/**
+          if-no-files-found: warn
+
   policy-matrix:
     name: workday policy JVM matrix
     runs-on: ubuntu-latest

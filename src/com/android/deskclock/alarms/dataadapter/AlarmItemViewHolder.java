@@ -133,6 +133,12 @@ public abstract class AlarmItemViewHolder extends ItemAdapter.ItemViewHolder<Ala
     }
 
     protected void bindRepeatText(Context context, Alarm alarm) {
+        if (alarm.ringOnHoliday) {
+            final String label = context.getString(R.string.workday_ring_on_holiday_title);
+            daysOfWeek.setText(label);
+            daysOfWeek.setContentDescription(label);
+            return;
+        }
         if (alarm.workdayType != WorkdayType.NONE) {
             // Alarms with a workday type show the type label instead of the weekly repeat
             // summary, since the workday logic governs when the alarm rings.

@@ -224,14 +224,16 @@ public final class ExpandedAlarmViewHolder extends AlarmItemViewHolder {
     }
 
     private void bindWorkdayType(Context context, Alarm alarm) {
-        final String label = WorkdayTypeUtils.getLabel(context, alarm.workdayType);
+        final String label = alarm.ringOnHoliday
+                ? context.getString(R.string.workday_ring_on_holiday_title)
+                : WorkdayTypeUtils.getLabel(context, alarm.workdayType);
         workdayTypeRow.setText(label);
         workdayTypeRow.setContentDescription(
                 context.getString(R.string.workday_type_title) + " " + label);
 
-        // Shift alarms follow the cycle schedule; the weekly repeat buttons are meaningless and
-        // would only confuse the user, so hide them.
-        repeatDays.setVisibility(alarm.workdayType == WorkdayType.SHIFT
+        // Shift and holiday-only alarms ignore the weekly repeat buttons, so hide them to avoid
+        // implying the weekdays take effect.
+        repeatDays.setVisibility(alarm.workdayType == WorkdayType.SHIFT || alarm.ringOnHoliday
                 ? View.GONE : View.VISIBLE);
     }
 

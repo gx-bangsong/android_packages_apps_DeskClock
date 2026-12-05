@@ -105,7 +105,7 @@
             android:label="@string/workday_type_title"
             android:parentActivityName=".DeskClock"
             android:taskAffinity=""
-            android:theme="@style/Theme.DeskClock.Settings" />
+            android:theme="@style/Theme.DeskClock" />
 
         <activity
             android:name=".workdays.ShiftScheduleActivity"
@@ -113,7 +113,7 @@
             android:label="@string/shift_rotation"
             android:parentActivityName=".DeskClock"
             android:taskAffinity=""
-            android:theme="@style/Theme.DeskClock.Settings" />
+            android:theme="@style/Theme.DeskClock" />
 
         <activity
             android:name=".HandleShortcuts"

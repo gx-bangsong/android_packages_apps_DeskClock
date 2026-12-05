@@ -1102,6 +1102,10 @@
     <string name="quick_timer_label_title">Label</string>
     <string name="quick_timer_label_format">%1$s (%2$s)</string>
     <string name="quick_timer_invalid_duration">Enter a valid duration</string>
+    <string name="quick_timer_preset_noodles">Instant noodles</string>
+    <string name="quick_timer_preset_mask">Face mask</string>
+    <string name="quick_timer_preset_brush_teeth">Brush teeth</string>
+    <string name="quick_timer_preset_nap">Nap</string>
 
     <!-- Holiday data -->
     <string name="holiday_data_category_title">Holiday data</string>

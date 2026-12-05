@@ -13,6 +13,9 @@
 #   D  statutory type + today is a legal holiday     -> must NOT fire (skip works)
 #   E  statutory type + today is a make-up workday
 #      and the weekly pattern EXCLUDES today         -> must FIRE (comp day = workday)
+#   UI Alarms tab + WorkdayTypeActivity + ShiftScheduleActivity layout/save/no-crash check
+#   F  ring_on_holiday=1 + plain alarm (no repeat) + today is holiday -> must FIRE
+#   G  ring_on_holiday=1 + comp workday today + future holiday        -> must NOT fire today
 #
 # Alarm creation: every scenario inserts the alarm row directly into the app database
 # (via run-as on the debuggable build, device-protected storage) and then enables it
@@ -167,17 +170,30 @@ db_exec() { # <sql>  (app must be stopped)
     return 0
 }
 
+db_query() { # <sql>
+    local out
+    printf '%s\n' "$1" >/tmp/alarm-test-query.sql
+    if ! adb push /tmp/alarm-test-query.sql /data/local/tmp/alarm-test-query.sql >/dev/null 2>&1; then
+        annotate_error "pushing the query sql file failed"
+        return 1
+    fi
+    out="$(adb shell "run-as $PKG sqlite3 $DB_PATH '.read /data/local/tmp/alarm-test-query.sql'" 2>&1 | tr -d '\r')"
+    printf '%s' "$out"
+}
+
 # insert_alarm_db <hour> <minute> <weekdays-bits> <workday-type-int> [extra-sql]
-# The app must have run once (so the database exists) and be stopped now.
+# Honors RING_ON_HOLIDAY (default 0). The app must have run once (so the database exists)
+# and be stopped now.
 insert_alarm_db() {
     local h="$1" m="$2" bits="$3" type="$4" extra="${5:-}"
+    local ring_holiday="${RING_ON_HOLIDAY:-0}"
     db_exec "DELETE FROM alarm_instances; DELETE FROM alarm_templates; $extra
 INSERT INTO alarm_templates (hour, minutes, daysofweek, enabled, vibrate, label, ringtone,
                              delete_after_use, incvol, workday_type,
                              shift_cycle_days, shift_start_date, shift_skip_holiday,
-                             shift_days_mask, shift_times)
+                             ring_on_holiday, shift_days_mask, shift_times)
 VALUES ($h, $m, $bits, 0, 1, 'alarm-test', 'content://settings/system/alarm_sound',
-        0, 0, $type, 7, '', 0, '', '');"
+        0, 0, $type, 7, '', 0, $ring_holiday, '', '');"
 }
 
 # Enable the single injected alarm through the public SET_ALARM intent.
@@ -210,14 +226,24 @@ boot_reschedule_toggle() { # <hour> <minute>
     db_exec "UPDATE alarm_templates SET enabled=1;
 INSERT INTO alarm_instances (year, month, day, hour, minutes, vibrate, label, ringtone, alarm_state, alarm_id, incvol)
 VALUES ($y, $mon, $d, $h, $m, 1, 'alarm-test', 'content://settings/system/alarm_sound', 0, (SELECT _id FROM alarm_templates LIMIT 1), 0);" || return 1
+    local pre_counts
+    pre_counts="$(db_query 'SELECT (SELECT count(*) FROM alarm_templates WHERE enabled=1), (SELECT count(*) FROM alarm_instances), (SELECT count(*) FROM holiday);')"
+    note "pre-launch DB counts (enabled_tpl|inst|holiday): $pre_counts"
+    adb logcat -c
     launch_app
     sleep 4
-    out="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
-    note "BOOT_COMPLETED broadcast: ${out:0:200}"
-    if ! logcat_wait_for 'Fixing alarm instances' 45; then
-        annotate_error "boot reschedule did not run (broadcast: ${out:0:250}); app logcat: $(logcat_app_tail)"
-        crash_report
-        return 1
+    local boot_out upd_out
+    boot_out="$(adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+    note "BOOT_COMPLETED broadcast: ${boot_out:0:200}"
+    if ! logcat_wait_for 'Fixing alarm instances' 15; then
+        note "BOOT_COMPLETED did not log within 15s; sending UPDATE_ALARM foreground broadcast"
+        upd_out="$(adb shell am broadcast --receiver-foreground -a org.codeaurora.poweroffalarm.action.UPDATE_ALARM -n "$PKG/com.android.deskclock.AlarmInitReceiver" 2>&1 | tr '\r\n' ' ')"
+        note "UPDATE_ALARM broadcast: ${upd_out:0:200}"
+        if ! logcat_wait_for 'Fixing alarm instances' 25; then
+            annotate_error "boot reschedule did not run (BOOT: ${boot_out:0:180}; UPD: ${upd_out:0:180}); app logcat: $(logcat_app_tail)"
+            crash_report
+            return 1
+        fi
     fi
     return 0
 }
@@ -237,7 +263,11 @@ verify_scheduled() {
         fi
         sleep 3
     done
-    annotate_error "no AlarmManager entries for the app; app logcat: $(logcat_app_tail)"
+    local db_state sched_trace clock_logs
+    db_state="tpl=[$(db_query 'SELECT _id,hour,minutes,daysofweek,enabled,workday_type,ring_on_holiday FROM alarm_templates;')] inst=[$(db_query 'SELECT _id,year,month,day,hour,minutes,alarm_state,alarm_id FROM alarm_instances;')] hol=[$(db_query 'SELECT name,start_date,end_date,comp_days FROM holiday;')]"
+    sched_trace="$(adb logcat -d 2>/dev/null | grep -iE 'Holiday dataset|Workday policy|No valid|Fixing alarm|AlarmInitReceiver|A time change|Deleting instance|Disabling parent|Creating new|Found instance' | tail -n 20 | tr '\n' '|' | tail -c 900)"
+    clock_logs="$(adb logcat -d 2>/dev/null | grep -iE 'AlarmClock|HolidayRepository|AlarmInitReceiver|Workday' | tail -n 15 | tr '\n' '|' | tail -c 600)"
+    annotate_error "no AlarmManager entries for the app; db: ${db_state:0:450}; sched: ${sched_trace}; tail: ${clock_logs}"
     crash_report
     return 1
 }
@@ -269,8 +299,11 @@ update_holiday_data_via_ui() {
     # "Update holiday data" is the second-to-last row, so overshooting DOWN clamps
     # the focus on the last row and a single UP lands on the target.
     local i
-    launch_app
-    sleep 6
+    # Cold-launch into Tab.ALARMS so AnalogClock is never instantiated and uiautomator dumps go idle.
+    stop_app
+    sleep 1
+    adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleApiCalls" >/dev/null 2>&1
+    sleep 4
     # belt and braces: dismiss a permission dialog if one still showed up
     ui tap --text "Allow" --timeout 5 --no-scroll 2>/dev/null
 
@@ -278,7 +311,10 @@ update_holiday_data_via_ui() {
         adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -q "settings.SettingsActivity"
     }
 
-    if ! ui tap --desc "Settings" --timeout 10 --no-scroll; then
+    if ui tap --desc "Settings" --timeout 15 --no-scroll; then
+        wait_activity "settings\.SettingsActivity" 8 || true
+    fi
+    if ! in_settings; then
         # coordinate tap of the toolbar settings icon (right edge, toolbar center)
         local w dens pxdp tx ty
         w="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | head -1)"
@@ -290,7 +326,7 @@ update_holiday_data_via_ui() {
             ty=$((56 * pxdp))
             note "tapping toolbar settings at $tx,$ty (w=$w dens=$dens)"
             adb shell input tap "$tx" "$ty" >/dev/null 2>&1
-            sleep 3
+            wait_activity "settings\.SettingsActivity" 8 || true
         fi
     fi
     if ! in_settings; then
@@ -298,7 +334,7 @@ update_holiday_data_via_ui() {
         for i in 1 2 3; do adb shell input keyevent 19 >/dev/null 2>&1; done
         sleep 1
         adb shell input keyevent 23 >/dev/null 2>&1
-        sleep 3
+        wait_activity "settings\.SettingsActivity" 8 || true
     fi
     if ! in_settings; then
         annotate_error "could not open the settings screen; focus: $(window_focus); UI now: $(ui_texts_summary)"
@@ -536,6 +572,333 @@ scenario_e() {
     snapshot scenario-e
 }
 
+wait_activity() { # <pattern> <timeout-seconds>
+    local deadline=$(( $(date +%s) + $2 ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -iqE "ResumedActivity.*$1|topResumedActivity.*$1"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+scenario_ui() {
+    note "=== UI: Alarms tab, WorkdayTypeActivity, ring_on_holiday save & ShiftScheduleActivity ==="
+    local target h m audit_out db_val
+    target=$(( $(dev_epoch) + 3600 ))
+    h="$(dev_date_field "$target" H)"
+    m="$(dev_date_field "$target" M)"
+    prepare_alarm_db "$h" "$m" 31 1 || {
+        fail_scenario "UI workday flow" "database setup failed"
+        snapshot scenario-ui
+        return
+    }
+    boot_reschedule_toggle "$h" "$m" || {
+        fail_scenario "UI workday flow" "boot reschedule failed"
+        snapshot scenario-ui
+        return
+    }
+    # Stop DeskClock first so HandleApiCalls starts DeskClock directly on Tab.ALARMS
+    # without ever instantiating ClockFragment (whose AnalogClock ticks every second
+    # and keeps uiautomator dump from going idle).
+    stop_app
+    sleep 1
+    adb logcat -c
+    local show_out
+    show_out="$(adb shell am start -a android.intent.action.SHOW_ALARMS -n "$PKG/com.android.deskclock.HandleApiCalls" 2>&1 | tr '\r\n' ' ')"
+    note "SHOW_ALARMS start: ${show_out:0:200}"
+    sleep 4
+    if [ -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n')" ]; then
+        fail_scenario "UI workday flow" "app crashed opening Alarms tab (check ClockProvider projection)"
+        crash_report
+        snapshot scenario-ui
+        return
+    fi
+    if ! ui exists --rid digital_clock --timeout 15 --no-scroll; then
+        fail_scenario "UI workday flow" "alarm row did not render on Alarms tab"
+        annotate_error "Alarms tab focus: $(window_focus); show_out=${show_out:0:150}; UI: $(ui texts 2>/dev/null | head -n 15 | tr '\n' '|'); dump_err: $(adb exec-out uiautomator dump /dev/tty 2>&1 | head -c 200 | tr '\n' '|')"
+        crash_report
+        snapshot scenario-ui
+        return
+    fi
+
+    ui tap --rid arrow --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not expand alarm card"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --rid workday_type_row --timeout 15 || {
+        fail_scenario "UI workday flow" "workday_type_row missing after expanding alarm"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --rid repeat_days --timeout 5 --no-scroll || {
+        fail_scenario "UI workday flow" "repeat_days should be visible for statutory workday alarm"
+        snapshot scenario-ui
+        return
+    }
+    snapshot ui-alarm-expanded
+
+    ui tap --rid workday_type_row --timeout 10 || {
+        fail_scenario "UI workday flow" "could not tap workday_type_row"
+        snapshot scenario-ui
+        return
+    }
+    wait_activity "workdays\.WorkdayTypeActivity" 10 || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity did not resume; focus: $(window_focus)"
+        crash_report
+        snapshot scenario-ui
+        return
+    }
+    sleep 1
+    snapshot ui-workday-type-top
+    ui exists --rid workday_ring_on_holiday_row --timeout 15 || {
+        fail_scenario "UI workday flow" "holiday-only row missing in WorkdayTypeActivity"
+        snapshot scenario-ui
+        return
+    }
+    audit_out="$(ui audit-workday --expect-holiday false --expect-shift false 2>&1)" || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity layout check failed: $audit_out"
+        snapshot scenario-ui
+        return
+    }
+    note "UI WorkdayType initial: $audit_out"
+    snapshot ui-workday-type
+
+    ui tap --rid workday_ring_on_holiday_row --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not toggle workday_ring_on_holiday_row"
+        snapshot scenario-ui
+        return
+    }
+    audit_out="$(ui audit-workday --expect-holiday true --expect-shift false 2>&1)" || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity holiday-on check failed: $audit_out"
+        snapshot scenario-ui
+        return
+    }
+    note "UI WorkdayType holiday-on: $audit_out"
+    snapshot ui-workday-holiday
+
+    ui tap --rid workday_type_save --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not tap Save button"
+        snapshot scenario-ui
+        return
+    }
+    wait_activity "\.DeskClock\b" 10 || {
+        fail_scenario "UI workday flow" "did not return to DeskClock after Save; focus: $(window_focus)"
+        snapshot scenario-ui
+        return
+    }
+    sleep 1
+    db_val="$(db_query 'SELECT workday_type, ring_on_holiday FROM alarm_templates LIMIT 1;')"
+    if [ "$db_val" != "1|1" ]; then
+        fail_scenario "UI workday flow" "expected DB workday_type|ring_on_holiday=1|1, got '$db_val'"
+        snapshot scenario-ui
+        return
+    fi
+    ui exists --rid workday_type_row --contains "Only ring on legal holidays" --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "alarm card did not display 'Only ring on legal holidays'"
+        snapshot scenario-ui
+        return
+    }
+    ui absent --rid repeat_days --timeout 10 || {
+        fail_scenario "UI workday flow" "repeat_days should be hidden when ring_on_holiday is enabled"
+        snapshot scenario-ui
+        return
+    }
+    snapshot ui-alarm-holiday-only
+
+    # Verify inline two-card Shift rotation flow and unified Save commit
+    ui tap --rid workday_type_row --timeout 10 || {
+        fail_scenario "UI workday flow" "could not re-open WorkdayTypeActivity"
+        snapshot scenario-ui
+        return
+    }
+    wait_activity "workdays\.WorkdayTypeActivity" 10 || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity did not resume on re-open"
+        snapshot scenario-ui
+        return
+    }
+    ui tap --rid workday_ring_on_holiday_row --timeout 10 || {
+        fail_scenario "UI workday flow" "could not turn off holiday-only switch"
+        snapshot scenario-ui
+        return
+    }
+    ui tap --contains "Shift rotation" --timeout 10 || {
+        fail_scenario "UI workday flow" "could not select Shift rotation option"
+        snapshot scenario-ui
+        return
+    }
+    sleep 1
+    audit_out="$(ui audit-workday --expect-holiday false --expect-shift true 2>&1)" || {
+        fail_scenario "UI workday flow" "WorkdayTypeActivity inline shift card check failed: $audit_out"
+        snapshot scenario-ui
+        return
+    }
+    note "UI WorkdayType inline shift two-card: $audit_out"
+    snapshot ui-shift-schedule
+
+    ui tap --rid shift_skip_holiday_row --timeout 15 || {
+        fail_scenario "UI workday flow" "could not toggle shift_skip_holiday_row"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --rid shift_days_container --timeout 15 || {
+        fail_scenario "UI workday flow" "shift_days_container missing inside inline shift card"
+        snapshot scenario-ui
+        return
+    }
+    db_val="$(db_query 'SELECT workday_type, ring_on_holiday, shift_skip_holiday FROM alarm_templates LIMIT 1;')"
+    if [ "$db_val" != "1|1|0" ]; then
+        fail_scenario "UI workday flow" "staged edit committed before Save: expected 1|1|0, got '$db_val'"
+        snapshot scenario-ui
+        return
+    fi
+
+    ui tap --rid workday_type_save --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not tap Save for Shift rotation"
+        snapshot scenario-ui
+        return
+    }
+    wait_activity "\.DeskClock\b" 10 || {
+        fail_scenario "UI workday flow" "did not return directly to DeskClock after Save; focus: $(window_focus)"
+        snapshot scenario-ui
+        return
+    }
+    sleep 1
+    db_val="$(db_query 'SELECT workday_type, ring_on_holiday, shift_skip_holiday FROM alarm_templates LIMIT 1;')"
+    if [ "$db_val" != "5|0|1" ]; then
+        fail_scenario "UI workday flow" "expected 5|0|1 after unified Save, got '$db_val'"
+        snapshot scenario-ui
+        return
+    fi
+    ui exists --rid workday_type_row --contains "Shift rotation" --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "alarm card did not display 'Shift rotation' after Save"
+        snapshot scenario-ui
+        return
+    }
+
+    # Verify default Vivo-style quick timers appear on Timers tab and tap starts one
+    adb shell am start -a android.intent.action.SHOW_TIMERS -n "$PKG/com.android.deskclock.HandleApiCalls" >/dev/null 2>&1
+    sleep 2
+    ui exists --rid quick_timer_carousel --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "quick_timer_carousel did not render on Timers tab"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --contains "Instant noodles (03:00)" --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "default quick timer 'Instant noodles (03:00)' missing"
+        snapshot scenario-ui
+        return
+    }
+    local qt_prefs
+    qt_prefs="$(adb shell "run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/${PKG}_preferences.xml" 2>/dev/null | tr -d '\r')"
+    for label in "Instant noodles" "Face mask" "Brush teeth" "Nap"; do
+        if ! printf '%s' "$qt_prefs" | grep -qF "$label"; then
+            fail_scenario "UI workday flow" "missing seeded default quick timer '$label' in prefs"
+            snapshot scenario-ui
+            return
+        fi
+    done
+    ui tap --contains "Instant noodles (03:00)" --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not tap default quick timer"
+        snapshot scenario-ui
+        return
+    }
+    sleep 2
+    qt_prefs="$(adb shell "run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/${PKG}_preferences.xml" 2>/dev/null | tr -d '\r')"
+    if ! printf '%s' "$qt_prefs" | grep -q "timer_label_.*Instant noodles"; then
+        fail_scenario "UI workday flow" "tapping quick timer did not create timer in prefs"
+        snapshot scenario-ui
+        return
+    fi
+    crash_report
+    pass_scenario "UI Alarms tab, WorkdayTypeActivity, holiday-only save, inline shift two-card Save, and default quick timers verified"
+}
+
+scenario_f() {
+    note "=== F: ring_on_holiday=1 plain alarm (no repeat, type=0) + holiday today -> must fire ==="
+    local target tdate h m enabled_val
+    target=$(( $(dev_epoch) + 180 ))
+    tdate="$(dev_date_field "$target" F)"
+    h="$(dev_date_field "$target" H)"
+    m="$(dev_date_field "$target" M)"
+    local extra="DELETE FROM holiday; INSERT INTO holiday (name, start_date, end_date, comp_days) VALUES ('FixtureHolidayF', '$tdate', '$tdate', '[]');"
+    RING_ON_HOLIDAY=1 prepare_alarm_db "$h" "$m" 0 0 "$extra" || {
+        fail_scenario "F holiday-only plain alarm" "database setup failed"
+        snapshot scenario-f
+        return
+    }
+    boot_reschedule_toggle "$h" "$m" || {
+        fail_scenario "F holiday-only plain alarm" "boot reschedule failed"
+        snapshot scenario-f
+        return
+    }
+    enabled_val="$(db_query 'SELECT enabled FROM alarm_templates LIMIT 1;')"
+    if [ "$enabled_val" != "1" ]; then
+        fail_scenario "F holiday-only plain alarm" "alarm was disabled (updateParentAlarm regression: enabled=$enabled_val)"
+        snapshot scenario-f
+        return
+    fi
+    verify_scheduled || {
+        fail_scenario "F holiday-only plain alarm" "alarm not scheduled after toggle"
+        snapshot scenario-f
+        return
+    }
+    adb logcat -c
+    if wait_fired 300; then
+        pass_scenario "F holiday-only plain alarm fired on legal holiday"
+    else
+        fail_scenario "F holiday-only plain alarm" "did not fire on legal holiday"
+        annotate_error "F no-fire; app logcat: $(logcat_app_tail)"
+        crash_report
+    fi
+    snapshot scenario-f
+}
+
+scenario_g() {
+    note "=== G: ring_on_holiday=1 + make-up workday today + future holiday -> must NOT fire today ==="
+    local target tdate future_date fy frest fmon fd h m inst_date
+    target=$(( $(dev_epoch) + 150 ))
+    tdate="$(dev_date_field "$target" F)"
+    h="$(dev_date_field "$target" H)"
+    m="$(dev_date_field "$target" M)"
+    future_date="$(dev_date_field $(( target + 30 * 86400 )) F)"
+    fy="${future_date%%-*}"
+    frest="${future_date#*-}"
+    fmon=$((10#${frest%%-*} - 1))
+    fd=$((10#${frest##*-}))
+    local extra="DELETE FROM holiday; INSERT INTO holiday (name, start_date, end_date, comp_days) VALUES ('FixtureHolidayG', '$future_date', '$future_date', '[\"$tdate\"]');"
+    RING_ON_HOLIDAY=1 prepare_alarm_db "$h" "$m" 127 1 "$extra" || {
+        fail_scenario "G holiday-only ignores comp day" "database setup failed"
+        snapshot scenario-g
+        return
+    }
+    boot_reschedule_toggle "$h" "$m" || {
+        fail_scenario "G holiday-only ignores comp day" "boot reschedule failed"
+        snapshot scenario-g
+        return
+    }
+    verify_scheduled || {
+        fail_scenario "G holiday-only ignores comp day" "alarm not scheduled for future holiday"
+        snapshot scenario-g
+        return
+    }
+    inst_date="$(db_query 'SELECT year, month, day FROM alarm_instances LIMIT 1;')"
+    if [ "$inst_date" != "$fy|$fmon|$fd" ]; then
+        fail_scenario "G holiday-only ignores comp day" "expected instance date $fy|$fmon|$fd, got '$inst_date'"
+        snapshot scenario-g
+        return
+    fi
+    adb logcat -c
+    if wait_fired 200; then
+        fail_scenario "G holiday-only ignores comp day" "alarm FIRED today on make-up workday instead of waiting for holiday"
+    else
+        pass_scenario "G holiday-only silenced make-up workday and scheduled future holiday ($fy-$((fmon+1))-$fd)"
+    fi
+    snapshot scenario-g
+}
+
 main() {
     note "installing $APK"
     if ! adb install -r "$APK"; then
@@ -574,11 +937,16 @@ main() {
         note "app launches and runs"
     fi
 
-    scenario_a
-    scenario_b
-    scenario_c
-    scenario_d
-    scenario_e
+    scenario_ui
+    if [ "${SCENARIOS:-all}" != "ui" ]; then
+        scenario_a
+        scenario_b
+        scenario_c
+        scenario_d
+        scenario_e
+        scenario_f
+        scenario_g
+    fi
 
     echo
     note "==== scenario summary ===="

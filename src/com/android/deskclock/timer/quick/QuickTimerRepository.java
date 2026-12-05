@@ -20,6 +20,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 
+import com.android.deskclock.R;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -30,6 +32,8 @@ import java.util.List;
  * included in application backups).
  */
 public final class QuickTimerRepository {
+
+    private static final long MINUTE_MILLIS = 60_000L;
 
     private static volatile QuickTimerRepository sInstance;
 
@@ -49,7 +53,21 @@ public final class QuickTimerRepository {
         mPrefs = storageContext.getSharedPreferences(
                 PreferenceManager.getDefaultSharedPreferencesName(storageContext),
                 Context.MODE_PRIVATE);
-        mQuickTimers.addAll(QuickTimerDAO.getQuickTimers(mPrefs));
+        mQuickTimers.addAll(QuickTimerDAO.loadOrSeedQuickTimers(
+                mPrefs, buildDefaultPresets(context)));
+    }
+
+    private static List<QuickTimerDAO.PresetSpec> buildDefaultPresets(Context context) {
+        final List<QuickTimerDAO.PresetSpec> defaults = new ArrayList<>(4);
+        defaults.add(new QuickTimerDAO.PresetSpec(
+                3L * MINUTE_MILLIS, context.getString(R.string.quick_timer_preset_noodles)));
+        defaults.add(new QuickTimerDAO.PresetSpec(
+                15L * MINUTE_MILLIS, context.getString(R.string.quick_timer_preset_mask)));
+        defaults.add(new QuickTimerDAO.PresetSpec(
+                2L * MINUTE_MILLIS, context.getString(R.string.quick_timer_preset_brush_teeth)));
+        defaults.add(new QuickTimerDAO.PresetSpec(
+                30L * MINUTE_MILLIS, context.getString(R.string.quick_timer_preset_nap)));
+        return defaults;
     }
 
     /**

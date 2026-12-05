@@ -68,6 +68,7 @@ public class ClockDatabaseHelperTest {
         assertTrue("shift_cycle_days column missing", columns.contains("shift_cycle_days"));
         assertTrue("shift_start_date column missing", columns.contains("shift_start_date"));
         assertTrue("shift_skip_holiday column missing", columns.contains("shift_skip_holiday"));
+        assertTrue("ring_on_holiday column missing", columns.contains("ring_on_holiday"));
         assertTrue("shift_days_mask column missing", columns.contains("shift_days_mask"));
         assertTrue("shift_times column missing", columns.contains("shift_times"));
 

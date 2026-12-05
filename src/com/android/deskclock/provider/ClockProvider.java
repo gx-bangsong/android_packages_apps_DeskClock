@@ -83,6 +83,8 @@ public class ClockProvider extends ContentProvider {
                 ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_START_DATE);
         sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_SKIP_HOLIDAY,
                 ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_SKIP_HOLIDAY);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.RING_ON_HOLIDAY,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.RING_ON_HOLIDAY);
         sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_DAYS_MASK,
                 ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_DAYS_MASK);
         sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_TIMES,
