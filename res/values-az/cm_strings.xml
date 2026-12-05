@@ -30,15 +30,15 @@
     <string name="stopwatch_channel">Saniyəölçən</string>
     <string name="timer_channel">Vaxtölçən</string>
     <string name="add_label">Etiket əlavə et</string>
-    <string name="dialog_permissions_title">İcazələr</string>
+    <string name="dialog_permissions_title">İzinlər</string>
     <string name="dialog_permissions_ask">Təkrar soruş</string>
     <string name="dialog_permissions_dismiss">Rədd et</string>
     <string name="dialog_permissions_settings">Ayarlar</string>
-    <string name="dialog_permissions_power_off_alarm">Bu icazə olmadan cihazınız zəngli saatı çalmaq üçün öz-özünə açılmayacaq</string>
+    <string name="dialog_permissions_power_off_alarm">Bu izin olmadan cihazınız zəngli saatı çalmaq üçün öz-özünə açılmayacaq</string>
     <string name="dialog_permissions_no_permission">Tələb edilən icazələr rədd edildi, Ayarlardan fəallaşdırın.</string>
-    <string name="dialog_permissions_post_notifications">Bu tətbiq bildirişlərə əsaslanır. Bildirişlər olmadan işləyə bilməz!</string>
+    <string name="dialog_permissions_post_notifications">Bu tətbiq bildirişlərə əsaslanır. Bildirişlər olmadan çalışa bilməz!</string>
     <string name="selected">Seçildi</string>
-    <string name="more_options">Daha çox seçim</string>
+    <string name="more_options">Daha çox seçənək</string>
     <string name="widget_choice_title">Stilinizi seçin</string>
     <string name="widget_name_transparent">Dəstəksiz</string>
     <string name="widget_name_solid">Dəstəkli</string>
@@ -62,5 +62,5 @@
     <string name="screensaver_change_settings">Ayarlar</string>
     <string name="screensaver_change_settings_summary">Saatın ekran qoruyucu ayarlarını açır</string>
     <string name="screensaver_daydream_settings">Ekran qoruyucunu seç/fəallaşdır</string>
-    <string name="screensaver_daydream_settings_summary">Əsas ekran qoruyucu ayarlarını açır</string>
+    <string name="screensaver_daydream_settings_summary">Ana ekran qoruyucu ayarlarını açır</string>
 </resources>
