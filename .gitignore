@@ -4,6 +4,7 @@
 /.idea/*
 .DS_Store
 /build
+/dist
 /captures
 /system_libs
 /scripts/alarm-test/logs/
