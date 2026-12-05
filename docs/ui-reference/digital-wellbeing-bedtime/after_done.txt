@@ -1,0 +1,7 @@
+Allow access to your app usage and sensor data?
+To show you a snapshot of your sleep habits, Digital Wellbeing will use the following data:
+Daily app usage
+Motion and light detection during your scheduled bedtime
+Time zone history
+Don’t allow
+Allow

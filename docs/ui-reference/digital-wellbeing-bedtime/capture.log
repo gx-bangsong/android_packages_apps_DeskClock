@@ -1,0 +1,40 @@
+::notice::dw-shots: launching the Digital Wellbeing dashboard
+shot: 01_dashboard
+texts(dashboard): Your Digital Wellbeing tools|Loading…|Ways to disconnect|Dashboard|No timers set|Bedtime mode|Tap to set up|Focus mode|
+tapping "Bedtime mode" (from dashboard) at 232 2227
+shot: 02_bedtime_onboarding
+tapping "Next" (from bedtime_onboarding) at 901 2232
+shot: 03_onboarding_1
+shot: 04_bedtime_setup
+texts(bedtime_setup): Set up Bedtime mode|Start|11:00 PM|End|7:00 AM|8 hours|S|M|T|W|T|F|S|Use a schedule|Turns on at 11:00 PM|Turn on while charging|Turns on while charging after 9:00 PM|Not now|Done|
+tapping "Done" (from bedtime_setup) at 901 2232
+::notice::dw-shots: tapped Done on the set-up page
+shot: 05_after_done
+texts(after_done): Allow access to your app usage and sensor data?|To show you a snapshot of your sleep habits, Digital Wellbeing will use the following data:|Daily app usage|Motion and light detection during your scheduled bedtime|Time zone history|Don’t allow|Allow|
+tapping "id:opt_in_allow_button" (from after_done) at 901 2232
+::notice::dw-shots: accepted the data access prompt
+shot: 06_bedtime_configured
+texts(bedtime_configured): Silence your phone, dim the wallpaper, and change the screen to black and white at bedtime. Only alarms and important calls can reach you.|Bedtime mode is off|Turns on at 11:00 PM|Turn on now|Bedtime routine|From 11:00 PM – 7:00 AM|Customize|Do Not Disturb, screen options at bedtime, and more|
+=== captured 8 screenshots in docs/ui-reference/digital-wellbeing-bedtime ===
+total 996
+-rw-r--r-- 1 runner runner  19920 Dec  5 09:24 01_dashboard.png
+-rw-r--r-- 1 runner runner  13343 Dec  5 09:24 01_dashboard.xml
+-rw-r--r-- 1 runner runner 115430 Dec  5 09:24 02_bedtime_onboarding.png
+-rw-r--r-- 1 runner runner  11030 Dec  5 09:24 02_bedtime_onboarding.xml
+-rw-r--r-- 1 runner runner 106840 Dec  5 09:24 03_onboarding_1.png
+-rw-r--r-- 1 runner runner  19447 Dec  5 09:24 03_onboarding_1.xml
+-rw-r--r-- 1 runner runner 106840 Dec  5 09:24 04_bedtime_setup.png
+-rw-r--r-- 1 runner runner  19447 Dec  5 09:24 04_bedtime_setup.xml
+-rw-r--r-- 1 runner runner 108844 Dec  5 09:22 04_onboarding_1.png
+-rw-r--r-- 1 runner runner 145770 Dec  5 09:25 05_after_done.png
+-rw-r--r-- 1 runner runner  14155 Dec  5 09:25 05_after_done.xml
+-rw-r--r-- 1 runner runner 108844 Dec  5 09:22 05_bedtime_mode_settings.png
+-rw-r--r-- 1 runner runner 155745 Dec  5 09:25 06_bedtime_configured.png
+-rw-r--r-- 1 runner runner  15821 Dec  5 09:25 06_bedtime_configured.xml
+-rw-r--r-- 1 runner runner    251 Dec  5 09:25 after_done.txt
+-rw-r--r-- 1 runner runner    302 Dec  5 09:25 bedtime_configured.txt
+-rw-r--r-- 1 runner runner    241 Dec  5 09:24 bedtime_onboarding.txt
+-rw-r--r-- 1 runner runner    187 Dec  5 09:24 bedtime_setup.txt
+-rw-r--r-- 1 runner runner   1550 Dec  5 09:25 capture.log
+-rw-r--r-- 1 runner runner    121 Dec  5 09:24 dashboard.txt
+-rw-r--r-- 1 runner runner    187 Dec  5 09:24 onboarding_1.txt

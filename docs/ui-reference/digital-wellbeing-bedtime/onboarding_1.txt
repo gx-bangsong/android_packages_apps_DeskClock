@@ -1,0 +1,19 @@
+Set up Bedtime mode
+Start
+11:00 PM
+End
+7:00 AM
+8 hours
+S
+M
+T
+W
+T
+F
+S
+Use a schedule
+Turns on at 11:00 PM
+Turn on while charging
+Turns on while charging after 9:00 PM
+Not now
+Done
