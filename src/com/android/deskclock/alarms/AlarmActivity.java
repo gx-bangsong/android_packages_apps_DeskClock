@@ -54,6 +54,7 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.animation.PathInterpolatorCompat;
 
+import com.android.deskclock.AlarmUtils;
 import com.android.deskclock.AnimatorUtils;
 import com.android.deskclock.BaseActivity;
 import com.android.deskclock.LogUtils;
@@ -63,6 +64,7 @@ import com.android.deskclock.Utils;
 import com.android.deskclock.data.DataModel;
 import com.android.deskclock.data.DataModel.AlarmVolumeButtonBehavior;
 import com.android.deskclock.events.Events;
+import com.android.deskclock.provider.Alarm;
 import com.android.deskclock.provider.AlarmInstance;
 import com.android.deskclock.widget.CircleView;
 
@@ -100,7 +102,7 @@ public class AlarmActivity extends BaseActivity
                         snooze();
                         break;
                     case AlarmService.ALARM_DISMISS_ACTION:
-                        dismiss();
+                        showDismissOptions();
                         break;
                     case AlarmService.ALARM_DONE_ACTION:
                         finish();
@@ -302,7 +304,7 @@ public class AlarmActivity extends BaseActivity
                             return true;
                         case DISMISS:
                             if (keyEvent.getAction() == KeyEvent.ACTION_UP) {
-                                dismiss();
+                                showDismissOptions();
                             }
                             return true;
                     }
@@ -329,7 +331,7 @@ public class AlarmActivity extends BaseActivity
             if (view == mSnoozeButton) {
                 snooze();
             } else if (view == mDismissButton) {
-                dismiss();
+                showDismissOptions();
             }
             return;
         }
@@ -400,7 +402,7 @@ public class AlarmActivity extends BaseActivity
             if (snoozeFraction == 1.0f) {
                 snooze();
             } else if (dismissFraction == 1.0f) {
-                dismiss();
+                showDismissOptions();
             } else {
                 if (snoozeFraction > 0.0f || dismissFraction > 0.0f) {
                     // Animate back to the initial state.
@@ -522,6 +524,17 @@ public class AlarmActivity extends BaseActivity
 
         // Unbind here, otherwise alarm will keep ringing until activity finishes.
         unbindAlarmService();
+    }
+
+    /**
+     * Dismissing from the ringing screen always dismisses the current occurrence directly. The
+     * once/all choice belongs to the switch in the alarm list, where it is handled by
+     * {@link AlarmTimeClickHandler}.
+     */
+    private void showDismissOptions() {
+        if (!mAlarmHandled) {
+            dismiss();
+        }
     }
 
     /**

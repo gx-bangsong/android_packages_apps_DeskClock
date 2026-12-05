@@ -4,9 +4,11 @@ name: release
 
 on:
   push:
-    # Publish from the branch that carries the release code. Docs-only and README-only pushes do
-    # not publish: a documentation change must not create a new release.
-    branches: [ "lineage-23.2" ]
+    # Publish from the release branches. Docs-only and README-only pushes do not publish:
+    # a documentation change must not create a new release.
+    branches:
+      - "lineage-23.2"
+      - "arena/019fe59a-android-packages-apps-deskcloc"
     paths-ignore:
       - "docs/**"
       - "**.md"
@@ -75,6 +77,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASS }}
           GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           # Checkouts can lose the executable bit; set it again before running.
           chmod +x gradlew scripts/ci-build.sh
@@ -82,9 +85,9 @@ jobs:
 
       # Creates the tag at the built commit and uploads dist/: the APK, its .sha256 and
       # build-info.json (GKUI-Pack reads the fields from build-info.json). The body comes from
-      # build/release-notes.md, which carries the package name, versionCode, signer
-      # fingerprint, the source link, and the note that this key differs from the debug builds.
+      # build/release-notes.md, which combines RELEASE_NOTES.md (if present) with package metadata.
       - name: Create GitHub Release
+        if: steps.build.outputs.should_publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.build.outputs.tag }}

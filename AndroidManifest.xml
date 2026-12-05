@@ -29,6 +29,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -98,6 +99,22 @@
             android:parentActivityName=".DeskClock"
             android:taskAffinity=""
             android:theme="@style/Theme.DeskClock.Settings" />
+
+        <activity
+            android:name=".workdays.WorkdayTypeActivity"
+            android:excludeFromRecents="true"
+            android:label="@string/workday_type_title"
+            android:parentActivityName=".DeskClock"
+            android:taskAffinity=""
+            android:theme="@style/Theme.DeskClock" />
+
+        <activity
+            android:name=".workdays.ShiftScheduleActivity"
+            android:excludeFromRecents="true"
+            android:label="@string/shift_rotation"
+            android:parentActivityName=".DeskClock"
+            android:taskAffinity=""
+            android:theme="@style/Theme.DeskClock" />
 
         <activity
             android:name=".HandleShortcuts"

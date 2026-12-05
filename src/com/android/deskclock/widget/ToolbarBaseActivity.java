@@ -28,6 +28,7 @@ import android.widget.Toolbar;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.FragmentActivity;
 
+import com.android.deskclock.EdgeToEdgeUtils;
 import com.android.deskclock.R;
 import com.android.deskclock.ThemeUtils;
 
@@ -39,7 +40,14 @@ public class ToolbarBaseActivity extends FragmentActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EdgeToEdgeUtils.configureWindow(getWindow());
+        EdgeToEdgeUtils.setSystemBarColors(getWindow(),
+                ThemeUtils.resolveColor(this, R.attr.colorSurface),
+                ThemeUtils.resolveColor(this, R.attr.colorSurface));
         super.setContentView(R.layout.toolbar_base_layout);
+        EdgeToEdgeUtils.applyHorizontalInsets(findViewById(R.id.content_parent));
+        EdgeToEdgeUtils.applyTopInsets(findViewById(R.id.app_bar));
+        EdgeToEdgeUtils.applyBottomInsets(findViewById(R.id.content_frame));
 
         final Toolbar toolbar = findViewById(R.id.action_bar);
         setActionBar(toolbar);

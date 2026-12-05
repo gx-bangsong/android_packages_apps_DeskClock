@@ -19,12 +19,14 @@ package com.android.deskclock.settings;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -42,6 +44,7 @@ import com.android.deskclock.data.DataModel;
 import com.android.deskclock.data.TimeZones;
 import com.android.deskclock.data.Weekdays;
 import com.android.deskclock.events.Events;
+import com.android.deskclock.holiday.HolidayRepository;
 import com.android.deskclock.ringtone.RingtonePickerActivity;
 import com.android.deskclock.widget.ToolbarBaseActivity;
 
@@ -68,6 +71,11 @@ public final class SettingsActivity extends ToolbarBaseActivity {
     public static final String KEY_WEEK_START = "week_start";
     public static final String KEY_FLIP_ACTION = "flip_action";
     public static final String KEY_SHAKE_ACTION = "shake_action";
+    public static final String KEY_HOLIDAY_DATA_URL = "holiday_data_url";
+    public static final String KEY_UPDATE_HOLIDAY_DATA = "update_holiday_data";
+    public static final String KEY_IMPORT_HOLIDAY_DATA = "import_holiday_data";
+
+    private static final int REQUEST_IMPORT_HOLIDAY_DATA = 2001;
 
     public static final String DEFAULT_VOLUME_BEHAVIOR = "0";
     public static final String VOLUME_BEHAVIOR_SNOOZE = "1";
@@ -163,6 +171,13 @@ public final class SettingsActivity extends ToolbarBaseActivity {
                 case KEY_TIMER_RINGTONE:
                     pref.setSummary(DataModel.getDataModel().getTimerRingtoneTitle());
                     break;
+                case KEY_HOLIDAY_DATA_URL:
+                    final HolidayRepository repository = HolidayRepository.getInstanceOrNull();
+                    if (repository != null) {
+                        repository.setHolidayDataUrl((String) newValue);
+                        pref.setSummary(repository.getHolidayDataUrl());
+                    }
+                    break;
             }
             // Set result so DeskClock knows to refresh itself
             getActivity().setResult(RESULT_OK);
@@ -202,21 +217,107 @@ public final class SettingsActivity extends ToolbarBaseActivity {
                 case KEY_TIMER_RINGTONE:
                     startActivity(RingtonePickerActivity.createTimerRingtonePickerIntent(context));
                     return true;
+                case KEY_UPDATE_HOLIDAY_DATA:
+                    updateHolidayData(pref);
+                    return true;
+                case KEY_IMPORT_HOLIDAY_DATA:
+                    importHolidayData(pref);
+                    return true;
             }
 
             return false;
         }
 
+        /**
+         * Runs a manual holiday data update on a background thread. The preference is disabled
+         * while the update is in flight and the outcome is reported with a toast; on failure the
+         * previous dataset is kept.
+         */
+        private void updateHolidayData(final Preference pref) {
+            final Context context = getContext();
+            if (context == null) {
+                return;
+            }
+            final Context appContext = context.getApplicationContext();
+            HolidayRepository.init(appContext);
+            final HolidayRepository repository = HolidayRepository.getInstanceOrNull();
+            if (repository == null) {
+                return;
+            }
+            pref.setEnabled(false);
+            repository.updateHolidayData((success, errorMessage) -> {
+                pref.setEnabled(true);
+                final String message = success
+                        ? getString(R.string.update_holiday_data_success)
+                        : getString(R.string.update_holiday_data_failure, errorMessage);
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+            });
+        }
+
+        /** Opens the system document picker for a local holiday JSON file. */
+        private void importHolidayData(final Preference pref) {
+            final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    // Some document providers report JSON as text/plain or application/octet-stream.
+                    .setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                            "application/json", "text/json", "text/plain", "application/octet-stream"
+                    });
+            startActivityForResult(intent, REQUEST_IMPORT_HOLIDAY_DATA);
+        }
+
+        @Override
+        public void onActivityResult(int requestCode, int resultCode, Intent data) {
+            super.onActivityResult(requestCode, resultCode, data);
+            if (requestCode != REQUEST_IMPORT_HOLIDAY_DATA
+                    || resultCode != android.app.Activity.RESULT_OK
+                    || data == null || data.getData() == null) {
+                return;
+            }
+
+            final Context context = getContext();
+            if (context == null) {
+                return;
+            }
+            final Context appContext = context.getApplicationContext();
+            HolidayRepository.init(appContext);
+            final HolidayRepository repository = HolidayRepository.getInstanceOrNull();
+            final Preference pref = findPreference(KEY_IMPORT_HOLIDAY_DATA);
+            if (repository == null || pref == null) {
+                return;
+            }
+            final Uri uri = data.getData();
+            try {
+                final int takeFlags = data.getFlags() &
+                        (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                if (takeFlags != 0) {
+                    context.getContentResolver().takePersistableUriPermission(uri, takeFlags);
+                }
+            } catch (SecurityException ignored) {
+                // A provider may grant a one-shot URI without persistable access; it is still
+                // readable by the import task below.
+            }
+            pref.setEnabled(false);
+            repository.importHolidayData(uri, (success, errorMessage) -> {
+                pref.setEnabled(true);
+                final String message = success
+                        ? getString(R.string.update_holiday_data_success)
+                        : getString(R.string.update_holiday_data_failure, errorMessage);
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+            });
+        }
+
         @Override
         public void onDisplayPreferenceDialog(Preference preference) {
-            // Only single-selection lists are currently supported.
-            final PreferenceDialogFragmentCompat f;
             if (preference instanceof ListPreference) {
-                f = ListPreferenceDialogFragmentCompat.newInstance(preference.getKey());
-            } else {
-                throw new IllegalArgumentException("Unsupported DialogPreference type");
+                final PreferenceDialogFragmentCompat f =
+                        ListPreferenceDialogFragmentCompat.newInstance(preference.getKey());
+                showDialog(f);
+                return;
             }
-            showDialog(f);
+            super.onDisplayPreferenceDialog(preference);
         }
 
         private void showDialog(PreferenceDialogFragmentCompat fragment) {
@@ -307,6 +408,25 @@ public final class SettingsActivity extends ToolbarBaseActivity {
 
             final ListPreference shakeActionPref = findPreference(KEY_SHAKE_ACTION);
             setupFlipOrShakeAction(shakeActionPref);
+
+            final Preference holidayDataUrlPref = findPreference(KEY_HOLIDAY_DATA_URL);
+            if (holidayDataUrlPref != null) {
+                final HolidayRepository repository = HolidayRepository.getInstanceOrNull();
+                holidayDataUrlPref.setSummary(repository != null
+                        ? repository.getHolidayDataUrl()
+                        : getString(R.string.holiday_data_url_summary));
+                holidayDataUrlPref.setOnPreferenceChangeListener(this);
+            }
+
+            final Preference updateHolidayDataPref = findPreference(KEY_UPDATE_HOLIDAY_DATA);
+            if (updateHolidayDataPref != null) {
+                updateHolidayDataPref.setOnPreferenceClickListener(this);
+            }
+
+            final Preference importHolidayDataPref = findPreference(KEY_IMPORT_HOLIDAY_DATA);
+            if (importHolidayDataPref != null) {
+                importHolidayDataPref.setOnPreferenceClickListener(this);
+            }
         }
 
         private void setupFlipOrShakeAction(ListPreference preference) {

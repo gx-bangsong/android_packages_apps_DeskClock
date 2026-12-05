@@ -34,7 +34,7 @@ import java.util.Calendar;
  * Helper class for opening the database from multiple providers.  Also provides
  * some common functionality.
  */
-class ClockDatabaseHelper extends SQLiteOpenHelper {
+public class ClockDatabaseHelper extends SQLiteOpenHelper {
     /**
      * Original Clock Database.
      **/
@@ -72,6 +72,27 @@ class ClockDatabaseHelper extends SQLiteOpenHelper {
      */
     private static final int VERSION_11 = 12;
 
+    /**
+     * Added workday type and shift-rotation columns to the alarms table.
+     * Added the holiday table.
+     */
+    private static final int VERSION_12 = 13;
+
+    /**
+     * Re-assert the workday/shift-rotation columns and the holiday table. Some devices ended up
+     * with a database already stamped with version 13 but lacking the new columns (created by an
+     * intermediate build), which crashed the alarm list query with
+     * "Invalid column alarm_templates.workday_type". The migration below is idempotent, so
+     * bumping the version heals those databases on the next launch.
+     */
+    private static final int VERSION_13 = 14;
+
+    /** Added optional per-cycle-day alarm times for shift schedules. */
+    private static final int VERSION_14 = 15;
+
+    /** The current database version. */
+    private static final int DATABASE_VERSION = VERSION_14;
+
     // This creates a default alarm at 8:30 for every Mon,Tue,Wed,Thu,Fri
     private static final String DEFAULT_ALARM_1 = "(8, 30, 31, 0, 1, '', NULL, 0, 0);";
 
@@ -83,7 +104,25 @@ class ClockDatabaseHelper extends SQLiteOpenHelper {
     static final String OLD_ALARMS_TABLE_NAME = "alarms";
     static final String ALARMS_TABLE_NAME = "alarm_templates";
     static final String INSTANCES_TABLE_NAME = "alarm_instances";
+    /** Public because the holiday table is accessed from {@code com.android.deskclock.holiday}. */
+    public static final String HOLIDAY_TABLE_NAME = "holiday";
     private static final String SELECTED_CITIES_TABLE_NAME = "selected_cities";
+
+    /** Shared helper instance used by components outside the provider package. */
+    private static ClockDatabaseHelper sInstance;
+
+    /**
+     * @return a shared helper opened on the device-protected database file (the same file used by
+     *         {@link com.android.deskclock.provider.ClockProvider})
+     */
+    public static synchronized ClockDatabaseHelper getInstance(Context context) {
+        if (sInstance == null) {
+            final Context storageContext =
+                    context.getApplicationContext().createDeviceProtectedStorageContext();
+            sInstance = new ClockDatabaseHelper(storageContext);
+        }
+        return sInstance;
+    }
 
     private static void createAlarmsTable(SQLiteDatabase db, String alarmsTableName) {
         db.execSQL("CREATE TABLE " + alarmsTableName + " (" +
@@ -96,8 +135,48 @@ class ClockDatabaseHelper extends SQLiteOpenHelper {
                 ClockContract.AlarmsColumns.LABEL + " TEXT NOT NULL, " +
                 ClockContract.AlarmsColumns.RINGTONE + " TEXT, " +
                 ClockContract.AlarmsColumns.DELETE_AFTER_USE + " INTEGER NOT NULL DEFAULT 0, " +
-                ClockContract.AlarmsColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0);");
+                ClockContract.AlarmsColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0, " +
+                ClockContract.AlarmsColumns.WORKDAY_TYPE + " INTEGER NOT NULL DEFAULT 0, " +
+                ClockContract.AlarmsColumns.SHIFT_CYCLE_DAYS + " INTEGER NOT NULL DEFAULT 7, " +
+                ClockContract.AlarmsColumns.SHIFT_START_DATE + " TEXT NOT NULL DEFAULT '', " +
+                ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY + " INTEGER NOT NULL DEFAULT 0, " +
+                ClockContract.AlarmsColumns.RING_ON_HOLIDAY + " INTEGER NOT NULL DEFAULT 0, " +
+                ClockContract.AlarmsColumns.SHIFT_DAYS_MASK + " TEXT NOT NULL DEFAULT '', " +
+                ClockContract.AlarmsColumns.SHIFT_TIMES + " TEXT NOT NULL DEFAULT '');");
         LogUtils.i("Alarms Table created");
+    }
+
+    private static void createHolidayTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + HOLIDAY_TABLE_NAME + " (" +
+                ClockContract.HolidayColumns._ID + " INTEGER PRIMARY KEY AUTOINCREMENT," +
+                ClockContract.HolidayColumns.NAME + " TEXT NOT NULL DEFAULT '', " +
+                ClockContract.HolidayColumns.START_DATE + " TEXT NOT NULL, " +
+                ClockContract.HolidayColumns.END_DATE + " TEXT NOT NULL, " +
+                ClockContract.HolidayColumns.COMP_DAYS + " TEXT NOT NULL DEFAULT '[]');");
+        LogUtils.i("Holiday table created");
+    }
+
+    /**
+     * Adds a column to a table if it does not already exist. This is required because some
+     * upgrade paths recreate the alarms table (which already contains the new columns) before
+     * this migration step runs.
+     */
+    private static void addColumnIfMissing(SQLiteDatabase db, String tableName, String column,
+            String definition) {
+        boolean exists = false;
+        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + tableName + ")", null)) {
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    if (column.equals(cursor.getString(1))) {
+                        exists = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!exists) {
+            db.execSQL("ALTER TABLE " + tableName + " ADD COLUMN " + column + " " + definition);
+        }
     }
 
     private static void createInstanceTable(SQLiteDatabase db, String instanceTableName) {
@@ -120,13 +199,52 @@ class ClockDatabaseHelper extends SQLiteOpenHelper {
     }
 
     public ClockDatabaseHelper(Context context) {
-        super(context, DATABASE_NAME, null, VERSION_11);
+        super(context, DATABASE_NAME, null, DATABASE_VERSION);
+        // 构造函数中立即确保列存在（最可靠，解决 onOpen 可能晚于第一次查询的问题）
+        SQLiteDatabase db = getWritableDatabase();
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.WORKDAY_TYPE,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_CYCLE_DAYS,
+                "INTEGER NOT NULL DEFAULT 7");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_START_DATE,
+                "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
+                "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_TIMES,
+                "TEXT NOT NULL DEFAULT ''");
+        createHolidayTable(db);
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        // 每次打开数据库都确保 workday/shift 列存在（解决中间构建导致的 version=13 但缺列问题）
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.WORKDAY_TYPE,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_CYCLE_DAYS,
+                "INTEGER NOT NULL DEFAULT 7");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_START_DATE,
+                "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
+                "INTEGER NOT NULL DEFAULT 0");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
+                "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_TIMES,
+                "TEXT NOT NULL DEFAULT ''");
+        createHolidayTable(db);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
         createAlarmsTable(db, ALARMS_TABLE_NAME);
         createInstanceTable(db, INSTANCES_TABLE_NAME);
+        createHolidayTable(db);
 
         // insert default alarms
         LogUtils.i("Inserting default alarms");
@@ -269,6 +387,31 @@ class ClockDatabaseHelper extends SQLiteOpenHelper {
                     + " RENAME TO " + ALARMS_TABLE_NAME + ";");
             db.execSQL("ALTER TABLE " + TEMP_INSTANCES_TABLE_NAME
                     + " RENAME TO " + INSTANCES_TABLE_NAME + ";");
+        }
+
+        if (oldVersion < VERSION_13) {
+            // Idempotent: adds the workday/shift-rotation columns if they are missing and
+            // creates the holiday table if it does not exist. Runs for every database older
+            // than the current version, including version 13 databases that were created
+            // without the new columns by an intermediate build.
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.WORKDAY_TYPE,
+                    "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_CYCLE_DAYS,
+                    "INTEGER NOT NULL DEFAULT 7");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_START_DATE,
+                    "TEXT NOT NULL DEFAULT ''");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                    "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.RING_ON_HOLIDAY,
+                    "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_DAYS_MASK,
+                    "TEXT NOT NULL DEFAULT ''");
+            createHolidayTable(db);
+        }
+
+        if (oldVersion < VERSION_14) {
+            addColumnIfMissing(db, ALARMS_TABLE_NAME, ClockContract.AlarmsColumns.SHIFT_TIMES,
+                    "TEXT NOT NULL DEFAULT ''");
         }
     }
 

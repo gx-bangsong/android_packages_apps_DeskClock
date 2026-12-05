@@ -75,6 +75,20 @@ public class ClockProvider extends ContentProvider {
                 ALARMS_TABLE_NAME + "." + AlarmsColumns.DELETE_AFTER_USE);
         sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.INCREASING_VOLUME,
                 ALARMS_TABLE_NAME + "." + AlarmsColumns.INCREASING_VOLUME);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.WORKDAY_TYPE,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.WORKDAY_TYPE);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_CYCLE_DAYS,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_CYCLE_DAYS);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_START_DATE,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_START_DATE);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_SKIP_HOLIDAY,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_SKIP_HOLIDAY);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.RING_ON_HOLIDAY,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.RING_ON_HOLIDAY);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_DAYS_MASK,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_DAYS_MASK);
+        sAlarmsWithInstancesProjection.put(ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_TIMES,
+                ALARMS_TABLE_NAME + "." + AlarmsColumns.SHIFT_TIMES);
         sAlarmsWithInstancesProjection.put(INSTANCES_TABLE_NAME + "."
                 + InstancesColumns.ALARM_STATE,
                 INSTANCES_TABLE_NAME + "." + InstancesColumns.ALARM_STATE);
@@ -136,6 +150,10 @@ public class ClockProvider extends ContentProvider {
         }
 
         mOpenHelper = new ClockDatabaseHelper(storageContext);
+
+        // 强制在 ContentProvider 创建时立即确保 workday 列存在（最可靠方案，优先于任何查询）
+        ClockDatabaseHelper.getInstance(context);
+
         return true;
     }
 
@@ -145,8 +163,17 @@ public class ClockProvider extends ContentProvider {
         SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
         SQLiteDatabase db = mOpenHelper.getReadableDatabase();
 
-        // Generate the body of the query
+        // 每次查询前都确保 workday 列存在（最终兜底方案，带异常保护）
         int match = sURIMatcher.match(uri);
+        if (match == ALARMS || match == ALARMS_ID || match == ALARMS_WITH_INSTANCES) {
+            try {
+                ClockDatabaseHelper.getInstance(getContext());
+            } catch (Exception ignored) {
+                // 忽略异常，继续查询（列可能已存在）
+            }
+        }
+
+        // Generate the body of the query
         switch (match) {
             case ALARMS:
                 qb.setTables(ALARMS_TABLE_NAME);

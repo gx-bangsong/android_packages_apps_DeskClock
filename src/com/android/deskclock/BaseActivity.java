@@ -35,14 +35,67 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Allow the content to layout behind the status and navigation bars.
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        // Draw edge-to-edge on all API levels supported by the app. Insets are applied to the
+        // activity content in onPostCreate(), after the subclass has installed its layout.
+        EdgeToEdgeUtils.configureWindow(getWindow());
 
         final @ColorInt int color = ThemeUtils.resolveColor(this, android.R.attr.windowBackground);
         adjustAppColor(color);
+    }
+
+    @Override
+    protected void onPostCreate(Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+
+        final View root = findViewById(android.R.id.content);
+        final View appBar = findViewById(R.id.app_bar);
+        final View bottomBarContainer = findViewById(R.id.bottom_bar_container);
+        if (bottomBarContainer != null) {
+            // Keep the navigation bar background immersive, but move the navigation items above
+            // the gesture area. The inset belongs to the background-bearing container, not the
+            // navigation view itself, so the gesture area is painted with the same surface color.
+            // The insets are consumed here: Material's BottomNavigationView pads itself with the
+            // navigation-bar inset when it receives one, which would lift the tab row twice and
+            // leave a dead zone between the bar and the system navigation bar.
+            EdgeToEdgeUtils.applyHorizontalInsets(root);
+            EdgeToEdgeUtils.applyTopInsets(appBar);
+            EdgeToEdgeUtils.applyBottomInsetsAndConsume(bottomBarContainer);
+            EdgeToEdgeUtils.setSystemBarColors(getWindow(),
+                    ThemeUtils.resolveColor(this, android.R.attr.windowBackground),
+                    ThemeUtils.resolveColor(this, R.attr.colorSurfaceVariant));
+        } else if (appBar != null) {
+            EdgeToEdgeUtils.applyHorizontalInsets(root);
+            EdgeToEdgeUtils.applyTopInsets(appBar);
+            applyBottomInsetToFirst(root, R.id.cities_list, R.id.expired_timers_scroll);
+            EdgeToEdgeUtils.setSystemBarColors(getWindow(),
+                    ThemeUtils.resolveColor(this, R.attr.colorSurface),
+                    ThemeUtils.resolveColor(this, R.attr.colorSurface));
+        } else if (hasView(R.id.cities_list, R.id.expired_timers_scroll)) {
+            EdgeToEdgeUtils.applyInsets(root, true, false, true);
+            applyBottomInsetToFirst(root, R.id.cities_list, R.id.expired_timers_scroll);
+        } else {
+            EdgeToEdgeUtils.applyInsets(root);
+        }
+    }
+
+    private boolean hasView(int... ids) {
+        for (int id : ids) {
+            if (findViewById(id) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void applyBottomInsetToFirst(View root, int... ids) {
+        for (int id : ids) {
+            final View view = findViewById(id);
+            if (view != null) {
+                EdgeToEdgeUtils.applyBottomInsets(view);
+                return;
+            }
+        }
+        EdgeToEdgeUtils.applyBottomInsets(root);
     }
 
     @Override

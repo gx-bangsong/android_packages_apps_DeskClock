@@ -11,7 +11,7 @@
 #   DeskClock-<versionName>.apk.sha256
 #   build-info.json   (read by GKUI-Pack apps.yaml; keep the field names stable)
 # and, outside dist/, build/release-notes.md for the release body.
-# The tag v<versionName> is written to GITHUB_OUTPUT as "tag".
+# The tag v<versionName> and should_publish=true/false are written to GITHUB_OUTPUT.
 
 set -euo pipefail
 
@@ -25,6 +25,7 @@ readonly SIGNER_FILE="${REPO_ROOT}/release-signer.sha256"
 readonly APK_IN="${REPO_ROOT}/build/outputs/apk/release/DeskClock-release.apk"
 readonly DIST_DIR="${REPO_ROOT}/dist"
 readonly NOTES_FILE="${REPO_ROOT}/build/release-notes.md"
+readonly CHANGELOG_FILE="${REPO_ROOT}/RELEASE_NOTES.md"
 
 die() {
     echo "::error::$*" >&2
@@ -113,9 +114,9 @@ normalise_fingerprint() {
     tr -d ' :\r\n' | tr 'A-F' 'a-f'
 }
 
-# Prints the versionCode of the most recent release that has a build-info.json.
+# Prints "<tag>\t<versionCode>\t<commit>" from the most recent release that has a build-info.json.
 # Prints nothing when there is no earlier release, or when it has no build-info.json.
-previous_version_code() {
+previous_release_info() {
     local tag
     if ! tag="$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')"; then
         die "cannot list releases with gh (check GH_TOKEN)"
@@ -136,8 +137,11 @@ previous_version_code() {
     if ! gh release download "${tag}" --pattern build-info.json --dir "${tmp_dir}" --clobber >/dev/null; then
         die "cannot download build-info.json from release ${tag}"
     fi
-    jq -r '.versionCode' "${tmp_dir}/build-info.json"
+    local code commit
+    code="$(jq -r '.versionCode // empty' "${tmp_dir}/build-info.json")"
+    commit="$(jq -r '.commit // empty' "${tmp_dir}/build-info.json")"
     rm -rf "${tmp_dir}"
+    printf '%s\t%s\t%s\n' "${tag}" "${code}" "${commit}"
 }
 
 main() {
@@ -158,6 +162,24 @@ main() {
     apksigner="$(find_build_tool apksigner)"
 
     decode_keystore
+
+    local prev_info prev_tag="" prev_code="" prev_commit=""
+    prev_info="$(previous_release_info)"
+    if [[ -n "${prev_info}" ]]; then
+        IFS=$'\t' read -r prev_tag prev_code prev_commit <<<"${prev_info}"
+    fi
+
+    if [[ "${GITHUB_EVENT_NAME:-}" == "push" ]] && [[ -n "${prev_commit}" ]]; then
+        local head_tree prev_tree
+        head_tree="$(git -C "${REPO_ROOT}" rev-parse 'HEAD^{tree}')"
+        if prev_tree="$(git -C "${REPO_ROOT}" rev-parse "${prev_commit}^{tree}" 2>/dev/null)" && [[ "${head_tree}" == "${prev_tree}" ]]; then
+            echo "::notice::Release skipped: repository tree ${head_tree} was already published as ${prev_tag} (${prev_commit})"
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+                printf 'should_publish=false\n' >>"${GITHUB_OUTPUT}"
+            fi
+            return 0
+        fi
+    fi
 
     log "building release APK"
     cd "${REPO_ROOT}"
@@ -237,8 +259,6 @@ main() {
     log "signer SHA-256 ${fingerprint} matches release-signer.sha256"
 
     # --- Gate 3: versionCode must increase over the previous release -----------------------
-    local prev_code
-    prev_code="$(previous_version_code)"
     if [[ -n "${prev_code}" ]]; then
         if [[ ! "${prev_code}" =~ ^[0-9]+$ ]]; then
             die "previous build-info.json has no numeric versionCode: '${prev_code}'"
@@ -282,7 +302,12 @@ main() {
         >"${DIST_DIR}/build-info.json"
 
     mkdir -p "$(dirname "${NOTES_FILE}")"
-    cat >"${NOTES_FILE}" <<NOTES
+    {
+        if [[ -s "${CHANGELOG_FILE}" ]]; then
+            cat "${CHANGELOG_FILE}"
+            printf '\n---\n\n'
+        fi
+        cat <<NOTES
 Release build of ${APP_NAME} (DeskClock), signed with the release key.
 
 - applicationId: \`${app_id}\`
@@ -296,8 +321,10 @@ This release is signed with a different key from the debug builds. Earlier debug
 (\`${app_id}.dev\`) cannot be updated in place: uninstall them first. Uninstalling removes
 their data.
 NOTES
+    } >"${NOTES_FILE}"
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        printf 'should_publish=true\n' >>"${GITHUB_OUTPUT}"
         printf 'tag=%s\n' "${tag}" >>"${GITHUB_OUTPUT}"
     fi
     log "wrote ${DIST_DIR}/${base}.apk, tag ${tag}"
