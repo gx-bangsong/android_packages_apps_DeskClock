@@ -777,8 +777,43 @@ scenario_ui() {
         snapshot scenario-ui
         return
     }
+
+    # Verify default Vivo-style quick timers appear on Timers tab and tap starts one
+    adb shell am start -a android.intent.action.SHOW_TIMERS -n "$PKG/com.android.deskclock.HandleApiCalls" >/dev/null 2>&1
+    sleep 2
+    ui exists --rid quick_timer_carousel --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "quick_timer_carousel did not render on Timers tab"
+        snapshot scenario-ui
+        return
+    }
+    ui exists --contains "Instant noodles (03:00)" --timeout 15 --no-scroll || {
+        fail_scenario "UI workday flow" "default quick timer 'Instant noodles (03:00)' missing"
+        snapshot scenario-ui
+        return
+    }
+    local qt_prefs
+    qt_prefs="$(adb shell "run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/${PKG}_preferences.xml" 2>/dev/null | tr -d '\r')"
+    for label in "Instant noodles" "Face mask" "Brush teeth" "Nap"; do
+        if ! printf '%s' "$qt_prefs" | grep -qF "$label"; then
+            fail_scenario "UI workday flow" "missing seeded default quick timer '$label' in prefs"
+            snapshot scenario-ui
+            return
+        fi
+    done
+    ui tap --contains "Instant noodles (03:00)" --timeout 10 --no-scroll || {
+        fail_scenario "UI workday flow" "could not tap default quick timer"
+        snapshot scenario-ui
+        return
+    }
+    sleep 2
+    qt_prefs="$(adb shell "run-as $PKG cat /data/user_de/0/$PKG/shared_prefs/${PKG}_preferences.xml" 2>/dev/null | tr -d '\r')"
+    if ! printf '%s' "$qt_prefs" | grep -q "timer_label_.*Instant noodles"; then
+        fail_scenario "UI workday flow" "tapping quick timer did not create timer in prefs"
+        snapshot scenario-ui
+        return
+    fi
     crash_report
-    pass_scenario "UI Alarms tab, WorkdayTypeActivity, holiday-only save, and inline shift two-card Save verified"
+    pass_scenario "UI Alarms tab, WorkdayTypeActivity, holiday-only save, inline shift two-card Save, and default quick timers verified"
 }
 
 scenario_f() {

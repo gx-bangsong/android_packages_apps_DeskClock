@@ -24,5 +24,4 @@
     android:layout_marginEnd="8dp"
     app:chipBackgroundColor="?attr/colorSecondaryContainer"
     app:chipCornerRadius="16dp"
-    app:chipStrokeColor="?attr/colorOutline"
-    app:chipStrokeWidth="1dp" />
+    app:chipStrokeWidth="0dp" />

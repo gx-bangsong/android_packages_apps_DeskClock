@@ -101,6 +101,17 @@ main() {
     sleep 2
     snap ui-alarm-shift
 
+    # Switch to Timers tab (no timers yet -> TimerSetupView) to capture borderless quick timers.
+    adb shell am start -a android.intent.action.SHOW_TIMERS -n "$PKG/com.android.deskclock.HandleApiCalls" >/dev/null 2>&1
+    sleep 3
+    if ui exists --rid quick_timer_carousel --timeout 30 --no-scroll; then
+        snap ui-timer-quick
+    else
+        snap ui-debug-timer-fail
+        echo "::error::ui-shots: quick_timer_carousel did not render"
+        exit 1
+    fi
+
     note "ui-shots completed"
 }
 
