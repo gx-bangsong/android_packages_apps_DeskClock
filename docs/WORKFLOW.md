@@ -6,8 +6,8 @@ and calls the script. Nothing here changes app functionality.
 
 ## What happens automatically
 
-A push to `lineage-23.2` (or a manual **Actions → release → Run workflow**) builds
-`assembleRelease` and publishes a GitHub Release with:
+A push to `lineage-23.2` or `arena/019fe59a-android-packages-apps-deskcloc` (or a manual
+**Actions → release → Run workflow**) builds `assembleRelease` and publishes a GitHub Release with:
 
 - `DeskClock-<versionName>.apk` — the signed release APK
 - `DeskClock-<versionName>.apk.sha256` — its SHA-256 checksum
@@ -15,6 +15,10 @@ A push to `lineage-23.2` (or a manual **Actions → release → Run workflow**) 
   `apk_sha256`, `apk`, `commit`, `source_url` (read by GKUI-Pack; keep the field names stable)
 
 The release tag is `v<versionName>` and points at the exact commit that was built.
+When `RELEASE_NOTES.md` exists at the repository root, its contents are prepended to
+`build/release-notes.md` ahead of the build/signing metadata. On branch-sync pushes whose
+repository tree matches the latest published release, publishing is skipped with a notice so
+cross-branch merges do not fail on duplicate `versionCode` / tag checks.
 Documentation-only pushes (`docs/**`, `**.md`) do not publish.
 
 ### Version scheme
@@ -97,7 +101,8 @@ Actions release workflow does **not** read a keystore path from secrets; it deco
    - If you use a **different** key, the first release run fails at the signer gate and prints
      the detected fingerprint; put that value into `release-signer.sha256`, commit, and run the
      workflow again. After that the gate blocks every other key.
-4. **Run the workflow** — merge a change into `lineage-23.2` (non-docs), or
+4. **Run the workflow** — merge a change into `lineage-23.2` or
+   `arena/019fe59a-android-packages-apps-deskcloc` (non-docs), or
    Actions → release → Run workflow. Watch the run; on success the release with tag
    `v<yyyyMMdd>.<commit-count>` appears with the three assets listed above.
 
