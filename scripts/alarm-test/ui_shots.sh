@@ -64,8 +64,8 @@ main() {
     snap ui-alarm-expanded
 
     ui tap --rid workday_type_row --timeout 30 || { echo "::error::ui-shots: could not tap workday_type_row"; exit 1; }
-    wait_activity "workdays\.WorkdayTypeActivity" 15 || { snap ui-debug-workday-act-fail; echo "::error::ui-shots: WorkdayTypeActivity did not resume"; exit 1; }
-    sleep 2
+    ui exists --rid workday_type_save --timeout 45 --no-scroll || { snap ui-debug-workday-act-fail; echo "::error::ui-shots: WorkdayTypeActivity did not resume (focus=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -iE 'mCurrentFocus|mFocusedWindow' | tr '\n' '|'))"; exit 1; }
+    sleep 1
 
     # Select Statutory workdays so a non-shift single card with a checked radio is captured.
     ui tap --contains "Statutory workdays" --timeout 30 --no-scroll || true
@@ -97,8 +97,8 @@ main() {
     snap ui-workday-shift-days
 
     ui tap --rid workday_type_save --timeout 30 --no-scroll || { echo "::error::ui-shots: could not tap Save"; exit 1; }
-    wait_activity "\.DeskClock\b" 15 || true
-    sleep 2
+    ui exists --rid workday_type_row --timeout 30 || wait_activity "\.DeskClock\b" 15 || true
+    sleep 1
     snap ui-alarm-shift
 
     # Switch to Timers tab (no timers yet -> TimerSetupView) to capture borderless quick timers.
