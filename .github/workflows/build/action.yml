@@ -11,22 +11,58 @@ runs:
         java-version: 17
         cache: 'gradle'
 
-    - name: Build with Gradle
+    - name: Build legacy debug APK
+      shell: bash
+      run: ./gradlew assembleDebug
+
+    - name: Verify legacy debug identity
       shell: bash
       run: |
-        ./gradlew assembleDebug > gradle-build.log 2>&1
-        status=$?
-        if [ "$status" -ne 0 ]; then
-          cat gradle-build.log
-          echo "=== gradle failure surfaced as annotations ==="
-          grep -E -m 20 'FAILURE:|What went wrong|Caused by:|error:|\.gradle:[0-9]+' gradle-build.log | while IFS= read -r line; do
-            echo "::error::${line}"
-          done
+        set -euo pipefail
+        APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -name apkanalyzer | sort | tail -n1)"
+        actual="$("$APKANALYZER" manifest application-id build/outputs/apk/debug/DeskClock-debug.apk)"
+        if [ "$actual" != "com.android.deskclock.dev" ]; then
+          echo "DeskClock-debug.apk: applicationId is $actual, expected com.android.deskclock.dev" >&2
+          exit 1
         fi
-        exit $status
+        manifest_xml="$(mktemp)"
+        trap 'rm -f "$manifest_xml"' EXIT
+        "$APKANALYZER" manifest print build/outputs/apk/debug/DeskClock-debug.apk > "$manifest_xml"
+        grep -q 'android:authorities="com.android.deskclock.dev"' "$manifest_xml"
+        echo "legacy application ID verified"
 
     - uses: actions/upload-artifact@v7
       with:
         name: DeskClock-debug.apk
         path: build/outputs/apk/debug/DeskClock-debug.apk
         archive: false
+
+    - name: Build standalone debug APK
+      shell: bash
+      run: ./gradlew -Pdistribution=standalone assembleDebug
+
+    - name: Verify standalone debug identity
+      shell: bash
+      run: |
+        set -euo pipefail
+        APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -name apkanalyzer | sort | tail -n1)"
+        APK="build/outputs/apk/debug/DeskClock-standalone-debug.apk"
+        actual="$("$APKANALYZER" manifest application-id "$APK")"
+        if [ "$actual" != "io.github.gxbangsong.gkuiclock.dev" ]; then
+          echo "$APK: applicationId is $actual, expected io.github.gxbangsong.gkuiclock.dev" >&2
+          exit 1
+        fi
+        manifest_xml="$(mktemp)"
+        trap 'rm -f "$manifest_xml"' EXIT
+        "$APKANALYZER" manifest print "$APK" > "$manifest_xml"
+        grep -q 'com.android.deskclock.HandleApiCalls' "$manifest_xml"
+        grep -q 'android:authorities="io.github.gxbangsong.gkuiclock.dev"' "$manifest_xml"
+        grep -q 'io.github.gxbangsong.gkuiclock.dev.ON_DAY_CHANGE' "$manifest_xml"
+        grep -q 'io.github.gxbangsong.gkuiclock.dev.WORLD_CITIES_CHANGED' "$manifest_xml"
+        ! grep -q 'android:authorities="com.android.deskclock' "$manifest_xml"
+        echo "standalone application ID verified"
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: standalone-apks
+        path: build/outputs/apk/*/DeskClock-standalone-*.apk

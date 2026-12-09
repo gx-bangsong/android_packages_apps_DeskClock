@@ -1,5 +1,5 @@
-# Builds the release APK and publishes it as a GitHub Release.
-# Owner setup and manual steps are documented in docs/WORKFLOW.md.
+# Builds the legacy and standalone release APKs and publishes them as a GitHub Release.
+# Owner setup and manual steps are documented in docs/WORKFLOW.md and docs/DISTRIBUTION.md.
 name: release
 
 on:
@@ -28,9 +28,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # A release build with the Gradle cache should finish well within this. The limit stops a
-    # hung job from holding the concurrency group.
-    timeout-minutes: 60
+    # Two minified release builds (legacy and standalone) can take longer than one; keep a hard
+    # limit so a hung job does not hold the concurrency group forever.
+    timeout-minutes: 90
     env:
       # Keep the release gate on the build-tools this workflow installs; hosted images also
       # carry newer build-tools whose tool output can change.
@@ -54,7 +54,7 @@ jobs:
           cache: gradle
 
       # aapt2 and apksigner come from build-tools. The gates in ci-build.sh need them to check
-      # the package name, debuggable flag and signing certificate. Installing a pinned version
+      # the package names, debuggable flags and signing certificates. Installing a pinned version
       # keeps the checks the same from run to run.
       - name: Install build-tools (aapt2, apksigner)
         run: |
@@ -63,12 +63,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;${PINNED_BUILD_TOOLS_VERSION}"
 
-      # All release logic is in the script: decode the keystore, build, gate, write dist/. The
-      # signing secrets are passed as environment variables, never as command-line arguments, so
-      # they do not show in process lists. For compatibility, KEYSTORE_BASE64 falls back to the
-      # KEYSTORE_FILE secret when KEYSTORE_BASE64 is empty; despite its name, that secret must
-      # then contain the base64 keystore. GH_TOKEN lets the script read the previous release.
-      # GitHub runners set CI=true, which ci-build.sh and build.gradle require.
+      # All release logic is in the script: decode the keystore, build both distributions, gate,
+      # write dist/. The signing secrets are passed as environment variables, never as
+      # command-line arguments, so they do not show in process lists. For compatibility,
+      # KEYSTORE_BASE64 falls back to the KEYSTORE_FILE secret when KEYSTORE_BASE64 is empty;
+      # despite its name, that secret must then contain the base64 keystore. GH_TOKEN lets the
+      # script read the previous release. GitHub runners set CI=true, which ci-build.sh and
+      # build.gradle require.
       - name: Build, check and prepare release files
         id: build
         env:
@@ -83,8 +84,8 @@ jobs:
           chmod +x gradlew scripts/ci-build.sh
           scripts/ci-build.sh
 
-      # Creates the tag at the built commit and uploads dist/: the APK, its .sha256 and
-      # build-info.json (GKUI-Pack reads the fields from build-info.json). The body comes from
+      # Creates the tag at the built commit and uploads dist/: the legacy and standalone APKs,
+      # their .sha256 files, and build-info-{legacy,standalone}.json. The body comes from
       # build/release-notes.md, which combines RELEASE_NOTES.md (if present) with package metadata.
       - name: Create GitHub Release
         if: steps.build.outputs.should_publish == 'true'
