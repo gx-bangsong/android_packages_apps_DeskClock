@@ -8,10 +8,12 @@
         <!-- use "device_" domains; these files are stored in device-encrypted storage (user_de) -->
         <include domain="device_database" path="alarms.db" />
         <include domain="device_sharedpref" path="com.android.deskclock_preferences.xml" />
+        <include domain="device_sharedpref" path="io.github.gxbangsong.gkuiclock_preferences.xml" />
     </cloud-backup>
     <device-transfer>
         <!-- use "device_" domains; these files are stored in device-encrypted storage (user_de) -->
         <include domain="device_database" path="alarms.db" />
         <include domain="device_sharedpref" path="com.android.deskclock_preferences.xml" />
+        <include domain="device_sharedpref" path="io.github.gxbangsong.gkuiclock_preferences.xml" />
     </device-transfer>
 </data-extraction-rules>

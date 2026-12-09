@@ -1,28 +1,34 @@
 #!/usr/bin/env bash
 #
-# Builds the release APK, checks it, and writes the release files to dist/.
+# Builds the legacy and standalone release APKs, checks them, and writes release files to dist/.
 #
 # Called only by the release workflow (see docs/WORKFLOW.md), with CI=true. It needs these
 # environment variables from the workflow: KEYSTORE_BASE64, KEYSTORE_PASS, KEY_ALIAS, KEY_PASS,
 # and GH_TOKEN for the previous-release check. Nothing is committed or written to tracked files.
 #
 # Output in dist/:
-#   DeskClock-<versionName>.apk
-#   DeskClock-<versionName>.apk.sha256
-#   build-info.json   (read by GKUI-Pack apps.yaml; keep the field names stable)
+#   DeskClock-legacy-<versionName>.apk
+#   DeskClock-legacy-<versionName>.apk.sha256
+#   DeskClock-standalone-<versionName>.apk
+#   DeskClock-standalone-<versionName>.apk.sha256
+#   build-info-legacy.json
+#   build-info-standalone.json
 # and, outside dist/, build/release-notes.md for the release body.
 # The tag v<versionName> and should_publish=true/false are written to GITHUB_OUTPUT.
 
 set -euo pipefail
 
 readonly APP_NAME="DeskClock"
-# The release applicationId. Must match build.gradle and the LineageOS built-in package.
-readonly EXPECTED_APPLICATION_ID="com.android.deskclock"
+# Install identities. Must match build.gradle distributionIds.
+readonly LEGACY_APPLICATION_ID="com.android.deskclock"
+readonly STANDALONE_APPLICATION_ID="io.github.gxbangsong.gkuiclock"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
 readonly SIGNER_FILE="${REPO_ROOT}/release-signer.sha256"
-readonly APK_IN="${REPO_ROOT}/build/outputs/apk/release/DeskClock-release.apk"
+readonly LEGACY_APK_IN="${REPO_ROOT}/build/outputs/apk/release/DeskClock-release.apk"
+readonly LEGACY_APK_KEEP="${REPO_ROOT}/build/deskclock-legacy-release.apk"
+readonly STANDALONE_APK_IN="${REPO_ROOT}/build/outputs/apk/release/DeskClock-standalone-release.apk"
 readonly DIST_DIR="${REPO_ROOT}/dist"
 readonly NOTES_FILE="${REPO_ROOT}/build/release-notes.md"
 readonly CHANGELOG_FILE="${REPO_ROOT}/RELEASE_NOTES.md"
@@ -114,8 +120,54 @@ normalise_fingerprint() {
     tr -d ' :\r\n' | tr 'A-F' 'a-f'
 }
 
-# Prints "<tag>\t<versionCode>\t<commit>" from the most recent release that has a build-info.json.
-# Prints nothing when there is no earlier release, or when it has no build-info.json.
+# Prints the expected signer fingerprint, or dies. Comments/blank lines are ignored.
+expected_fingerprint() {
+    if [[ ! -s "${SIGNER_FILE}" ]]; then
+        echo "release-signer.sha256 is missing. The owner must create it with this content:" >&2
+        die "release-signer.sha256 not found in the repository"
+    fi
+    local expected
+    expected="$(grep -Ev '^[[:space:]]*(#|$)' "${SIGNER_FILE}" | head -n 1 | normalise_fingerprint || true)"
+    if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ ]]; then
+        die "release-signer.sha256 must contain one SHA-256 fingerprint"
+    fi
+    printf '%s' "${expected}"
+}
+
+# Verifies and prints the APK's single signer SHA-256, or dies.
+signer_fingerprint() {
+    local apk="$1"
+    local apksigner="$2"
+    local expected="$3"
+    local signer_out signer_count signer_digests fingerprint
+    if ! signer_out="$("${apksigner}" verify --print-certs "${apk}")"; then
+        die "apksigner verify failed for ${apk}: the APK is not correctly signed"
+    fi
+    # build-tools 37 renamed the signer lines (for example, "V2 Signer: certificate SHA-256 digest:").
+    # Accept any prefix before "certificate SHA-256 digest:", normalize each digest, and count
+    # distinct certificates. One key under multiple signature schemes is still one signer.
+    signer_digests="$(printf '%s\n' "${signer_out}" | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' | tr -d ' :\r' | tr 'A-F' 'a-f' | grep -E '^[0-9a-f]{64}$' | sort -u || true)"
+    signer_count="$(printf '%s\n' "${signer_digests}" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
+    if [[ "${signer_count}" == "0" ]]; then
+        printf '%s\n' "${signer_out}" >&2
+        die "could not read any certificate SHA-256 digest from apksigner output for ${apk}"
+    fi
+    if [[ "${signer_count}" != "1" ]]; then
+        printf '%s\n' "${signer_out}" >&2
+        die "expected exactly one signer for ${apk}, found ${signer_count} distinct certificate(s)"
+    fi
+    fingerprint="$(sed -n '1p' <<<"${signer_digests}")"
+    if [[ ! "${fingerprint}" =~ ^[0-9a-f]{64}$ ]]; then
+        die "could not read the signer SHA-256 from apksigner output for ${apk}"
+    fi
+    if [[ "${fingerprint}" != "${expected}" ]]; then
+        die "signer SHA-256 ${fingerprint} for ${apk} does not match release-signer.sha256 (${expected})"
+    fi
+    printf '%s' "${fingerprint}"
+}
+
+# Prints "<tag>\t<versionCode>\t<commit>" from the most recent release that has a build-info file.
+# Prints nothing when there is no earlier release, or when it has no compatible build-info file.
 previous_release_info() {
     local tag
     if ! tag="$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')"; then
@@ -124,22 +176,28 @@ previous_release_info() {
     if [[ -z "${tag}" ]]; then
         return
     fi
-    local assets
+    local assets asset=""
     if ! assets="$(gh release view "${tag}" --json assets --jq '.assets[].name')"; then
         die "cannot read assets of release ${tag}"
     fi
-    if ! grep -qx 'build-info.json' <<<"${assets}"; then
-        log "previous release ${tag} has no build-info.json; versionCode check skipped"
+    if grep -qx 'build-info.json' <<<"${assets}"; then
+        asset="build-info.json"
+    elif grep -qx 'build-info-standalone.json' <<<"${assets}"; then
+        asset="build-info-standalone.json"
+    elif grep -qx 'build-info-legacy.json' <<<"${assets}"; then
+        asset="build-info-legacy.json"
+    else
+        log "previous release ${tag} has no build-info file; versionCode check skipped"
         return
     fi
     local tmp_dir
     tmp_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/prev-release.XXXXXX")"
-    if ! gh release download "${tag}" --pattern build-info.json --dir "${tmp_dir}" --clobber >/dev/null; then
-        die "cannot download build-info.json from release ${tag}"
+    if ! gh release download "${tag}" --pattern "${asset}" --dir "${tmp_dir}" --clobber >/dev/null; then
+        die "cannot download ${asset} from release ${tag}"
     fi
     local code commit
-    code="$(jq -r '.versionCode // empty' "${tmp_dir}/build-info.json")"
-    commit="$(jq -r '.commit // empty' "${tmp_dir}/build-info.json")"
+    code="$(jq -r '.versionCode // empty' "${tmp_dir}/${asset}")"
+    commit="$(jq -r '.commit // empty' "${tmp_dir}/${asset}")"
     rm -rf "${tmp_dir}"
     printf '%s\t%s\t%s\n' "${tag}" "${code}" "${commit}"
 }
@@ -157,9 +215,10 @@ main() {
     require_env KEYSTORE_PASS
     require_env KEY_ALIAS
     require_env KEY_PASS
-    local aapt2 apksigner
+    local aapt2 apksigner expected_signer
     aapt2="$(find_build_tool aapt2)"
     apksigner="$(find_build_tool apksigner)"
+    expected_signer="$(expected_fingerprint)"
 
     decode_keystore
 
@@ -181,9 +240,17 @@ main() {
         fi
     fi
 
-    log "building release APK"
     cd "${REPO_ROOT}"
+
+    log "building legacy release APK"
     ./gradlew --no-daemon assembleRelease
+    # The standalone build reuses the same output path before renaming it, so keep a copy first.
+    [[ -f "${LEGACY_APK_IN}" ]] || die "legacy release APK not found at ${LEGACY_APK_IN} after its build"
+    mkdir -p "$(dirname "${LEGACY_APK_KEEP}")"
+    cp -f "${LEGACY_APK_IN}" "${LEGACY_APK_KEEP}"
+
+    log "building standalone release APK"
+    ./gradlew --no-daemon -Pdistribution=standalone assembleRelease
 
     # The build must not have changed any tracked file. Build output is git-ignored.
     if [[ -n "$(git status --porcelain)" ]]; then
@@ -191,77 +258,82 @@ main() {
         die "the build changed tracked files; release refused"
     fi
 
-    if [[ ! -f "${APK_IN}" ]]; then
-        die "release APK not found at ${APK_IN}"
+    local -a dists=(legacy standalone)
+    declare -A APK=( [legacy]="${LEGACY_APK_KEEP}" [standalone]="${STANDALONE_APK_IN}" )
+    declare -A EXPECTED_ID=( [legacy]="${LEGACY_APPLICATION_ID}" [standalone]="${STANDALONE_APPLICATION_ID}" )
+    declare -A APP_ID=()
+    declare -A VERSION_CODE=()
+    declare -A VERSION_NAME=()
+    declare -A FINGERPRINT=()
+
+    # --- Gates 1 and 2: package identity, debuggable flag, authority isolation, signer -------
+    local dist
+    for dist in "${dists[@]}"; do
+        local apk="${APK[$dist]}"
+        if [[ ! -f "${apk}" ]]; then
+            die "${dist} release APK not found at ${apk}"
+        fi
+
+        local badging app_id version_code version_name
+        badging="$("${aapt2}" dump badging "${apk}")"
+        app_id="$(badging_field "${badging}" "s/^package: name='\([^']*\)'.*/\1/p")"
+        version_code="$(badging_field "${badging}" "s/^package: .* versionCode='\([^']*\)'.*/\1/p")"
+        version_name="$(badging_field "${badging}" "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
+
+        if [[ "${app_id}" =~ \.(dev|debug)$ ]]; then
+            die "${dist} applicationId ${app_id} carries a dev/debug suffix"
+        fi
+        if [[ "${app_id}" != "${EXPECTED_ID[$dist]}" ]]; then
+            die "${dist} applicationId is ${app_id}, expected ${EXPECTED_ID[$dist]}"
+        fi
+        if [[ ! "${version_code}" =~ ^[0-9]+$ ]]; then
+            die "${dist} versionCode is not a number: '${version_code}'"
+        fi
+        if [[ -z "${version_name}" ]]; then
+            die "${dist} versionName is empty"
+        fi
+
+        local manifest
+        manifest="$("${aapt2}" dump xmltree --file AndroidManifest.xml "${apk}")"
+        if grep -Eq 'android:debuggable\(0x[0-9a-f]+\)=\(type 0x[0-9a-f]+\)0xffffffff' <<<"${manifest}"; then
+            die "${dist} release APK is debuggable"
+        fi
+        local expected_escaped="${EXPECTED_ID[$dist]//./\\.}"
+        if ! grep -Eq "android:authorities\\(0x[0-9a-f]+\\)=\"${expected_escaped}\"" <<<"${manifest}"; then
+            die "${dist} ClockProvider authority is not ${EXPECTED_ID[$dist]}"
+        fi
+        if [[ "${dist}" == "standalone" ]] && grep -Eq 'android:authorities\(0x[0-9a-f]+\)="com\.android\.deskclock' <<<"${manifest}"; then
+            die "standalone manifest still declares legacy ClockProvider authority"
+        fi
+
+        local fingerprint
+        fingerprint="$(signer_fingerprint "${apk}" "${apksigner}" "${expected_signer}")"
+        APP_ID[$dist]="${app_id}"
+        VERSION_CODE[$dist]="${version_code}"
+        VERSION_NAME[$dist]="${version_name}"
+        FINGERPRINT[$dist]="${fingerprint}"
+        log "${dist}: applicationId=${app_id} versionCode=${version_code} versionName=${version_name}"
+        log "${dist}: signer SHA-256 ${fingerprint} matches release-signer.sha256"
+    done
+
+    if [[ "${VERSION_CODE[legacy]}" != "${VERSION_CODE[standalone]}" ]]; then
+        die "legacy and standalone versionCode differ (${VERSION_CODE[legacy]} != ${VERSION_CODE[standalone]})"
+    fi
+    if [[ "${VERSION_NAME[legacy]}" != "${VERSION_NAME[standalone]}" ]]; then
+        die "legacy and standalone versionName differ (${VERSION_NAME[legacy]} != ${VERSION_NAME[standalone]})"
+    fi
+    if [[ "${FINGERPRINT[legacy]}" != "${FINGERPRINT[standalone]}" ]]; then
+        die "legacy and standalone signers differ"
     fi
 
-    # --- Gate 1: package name and debuggable flag -------------------------------------------
-    local badging app_id version_code version_name
-    badging="$("${aapt2}" dump badging "${APK_IN}")"
-    app_id="$(badging_field "${badging}" "s/^package: name='\([^']*\)'.*/\1/p")"
-    version_code="$(badging_field "${badging}" "s/^package: .* versionCode='\([^']*\)'.*/\1/p")"
-    version_name="$(badging_field "${badging}" "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
-
-    if [[ "${app_id}" =~ \.(dev|debug)$ ]]; then
-        die "applicationId ${app_id} carries a dev/debug suffix"
-    fi
-    if [[ "${app_id}" != "${EXPECTED_APPLICATION_ID}" ]]; then
-        die "applicationId is ${app_id}, expected ${EXPECTED_APPLICATION_ID}"
-    fi
-    if [[ ! "${version_code}" =~ ^[0-9]+$ ]]; then
-        die "versionCode is not a number: '${version_code}'"
-    fi
-    if [[ -z "${version_name}" ]]; then
-        die "versionName is empty"
-    fi
-
-    local manifest
-    manifest="$("${aapt2}" dump xmltree --file AndroidManifest.xml "${APK_IN}")"
-    if grep -Eq 'android:debuggable\(0x[0-9a-f]+\)=\(type 0x[0-9a-f]+\)0xffffffff' <<<"${manifest}"; then
-        die "release APK is debuggable"
-    fi
-    log "applicationId=${app_id} versionCode=${version_code} versionName=${version_name}"
-
-    # --- Gate 2: signing certificate -------------------------------------------------------
-    local signer_out signer_count fingerprint expected signer_digests
-    if ! signer_out="$("${apksigner}" verify --print-certs "${APK_IN}")"; then
-        die "apksigner verify failed: the APK is not correctly signed"
-    fi
-    # build-tools 37 renamed the signer lines (for example, "V2 Signer: certificate SHA-256 digest:").
-    # Accept any prefix before "certificate SHA-256 digest:", normalize each digest, and count
-    # distinct certificates. One key under multiple signature schemes is still one signer.
-    signer_digests="$(printf '%s\n' "${signer_out}" | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' | tr -d ' :\r' | tr 'A-F' 'a-f' | grep -E '^[0-9a-f]{64}$' | sort -u || true)"
-    signer_count="$(printf '%s\n' "${signer_digests}" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
-    if [[ "${signer_count}" == "0" ]]; then
-        printf '%s\n' "${signer_out}" >&2
-        die "could not read any certificate SHA-256 digest from apksigner output"
-    fi
-    if [[ "${signer_count}" != "1" ]]; then
-        printf '%s\n' "${signer_out}" >&2
-        die "expected exactly one signer, found ${signer_count} distinct certificate(s)"
-    fi
-    fingerprint="$(sed -n '1p' <<<"${signer_digests}")"
-    if [[ ! "${fingerprint}" =~ ^[0-9a-f]{64}$ ]]; then
-        die "could not read the signer SHA-256 from apksigner output"
-    fi
-    if [[ ! -s "${SIGNER_FILE}" ]]; then
-        echo "release-signer.sha256 is missing. The owner must create it with this content:" >&2
-        echo "${fingerprint}" >&2
-        die "release-signer.sha256 not found in the repository"
-    fi
-    expected="$(grep -Ev '^[[:space:]]*(#|$)' "${SIGNER_FILE}" | head -n 1 | normalise_fingerprint || true)"
-    if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ ]]; then
-        die "release-signer.sha256 must contain one SHA-256 fingerprint"
-    fi
-    if [[ "${fingerprint}" != "${expected}" ]]; then
-        die "signer SHA-256 ${fingerprint} does not match release-signer.sha256 (${expected})"
-    fi
-    log "signer SHA-256 ${fingerprint} matches release-signer.sha256"
+    local version_code="${VERSION_CODE[legacy]}"
+    local version_name="${VERSION_NAME[legacy]}"
+    local signer_sha256="${FINGERPRINT[legacy]}"
 
     # --- Gate 3: versionCode must increase over the previous release -----------------------
     if [[ -n "${prev_code}" ]]; then
         if [[ ! "${prev_code}" =~ ^[0-9]+$ ]]; then
-            die "previous build-info.json has no numeric versionCode: '${prev_code}'"
+            die "previous build-info has no numeric versionCode: '${prev_code}'"
         fi
         if (( version_code <= prev_code )); then
             die "versionCode ${version_code} is not greater than the previous release (${prev_code})"
@@ -275,31 +347,34 @@ main() {
     fi
 
     # --- Outputs ---------------------------------------------------------------------------
-    local base="${APP_NAME}-${version_name}"
     local commit="${GITHUB_SHA:-$(git rev-parse HEAD)}"
     local repo="${GITHUB_REPOSITORY:-gx-bangsong/android_packages_apps_DeskClock}"
     local source_url="https://github.com/${repo}/tree/${commit}"
 
     rm -rf "${DIST_DIR}"
     mkdir -p "${DIST_DIR}"
-    cp "${APK_IN}" "${DIST_DIR}/${base}.apk"
-    (cd "${DIST_DIR}" && sha256sum "${base}.apk" >"${base}.apk.sha256")
-    local apk_sha
-    apk_sha="$(cut -d' ' -f1 "${DIST_DIR}/${base}.apk.sha256")"
 
-    jq -n \
-        --arg applicationId "${app_id}" \
-        --argjson versionCode "${version_code}" \
-        --arg versionName "${version_name}" \
-        --arg signer_sha256 "${fingerprint}" \
-        --arg apk_sha256 "${apk_sha}" \
-        --arg apk "${base}.apk" \
-        --arg commit "${commit}" \
-        --arg source_url "${source_url}" \
-        '{applicationId: $applicationId, versionCode: $versionCode, versionName: $versionName,
-          signer_sha256: $signer_sha256, apk_sha256: $apk_sha256, apk: $apk,
-          commit: $commit, source_url: $source_url}' \
-        >"${DIST_DIR}/build-info.json"
+    declare -A APK_SHA=()
+    for dist in "${dists[@]}"; do
+        local base="${APP_NAME}-${dist}-${version_name}"
+        cp "${APK[$dist]}" "${DIST_DIR}/${base}.apk"
+        (cd "${DIST_DIR}" && sha256sum "${base}.apk" >"${base}.apk.sha256")
+        APK_SHA[$dist]="$(cut -d' ' -f1 "${DIST_DIR}/${base}.apk.sha256")"
+
+        jq -n \
+            --arg applicationId "${APP_ID[$dist]}" \
+            --argjson versionCode "${version_code}" \
+            --arg versionName "${version_name}" \
+            --arg signer_sha256 "${signer_sha256}" \
+            --arg apk_sha256 "${APK_SHA[$dist]}" \
+            --arg apk "${base}.apk" \
+            --arg commit "${commit}" \
+            --arg source_url "${source_url}" \
+            '{applicationId: $applicationId, versionCode: $versionCode, versionName: $versionName,
+              signer_sha256: $signer_sha256, apk_sha256: $apk_sha256, apk: $apk,
+              commit: $commit, source_url: $source_url}' \
+            >"${DIST_DIR}/build-info-${dist}.json"
+    done
 
     mkdir -p "$(dirname "${NOTES_FILE}")"
     {
@@ -308,18 +383,23 @@ main() {
             printf '\n---\n\n'
         fi
         cat <<NOTES
-Release build of ${APP_NAME} (DeskClock), signed with the release key.
+Release build of ${APP_NAME}, signed with the release key. Two install identities are published:
 
-- applicationId: \`${app_id}\`
+- legacy: \`${APP_ID[legacy]}\` — \`DeskClock-legacy-${version_name}.apk\`
+- standalone: \`${APP_ID[standalone]}\` — \`DeskClock-standalone-${version_name}.apk\`
+
+Common fields:
+
 - versionCode: ${version_code}
 - versionName: ${version_name}
-- signer SHA-256: \`${fingerprint}\`
-- APK SHA-256: \`${apk_sha}\`
+- signer SHA-256: \`${signer_sha256}\`
+- legacy APK SHA-256: \`${APK_SHA[legacy]}\`
+- standalone APK SHA-256: \`${APK_SHA[standalone]}\`
 - Source code for this build: ${source_url}
 
-This release is signed with a different key from the debug builds. Earlier debug builds
-(\`${app_id}.dev\`) cannot be updated in place: uninstall them first. Uninstalling removes
-their data.
+The two packages are separate apps with separate private data and can be installed side by side.
+Installing one does not upgrade or replace the other. Earlier debug builds (\`*.dev\`) cannot be
+updated in place: uninstall them first. Uninstalling removes their data.
 NOTES
     } >"${NOTES_FILE}"
 
@@ -327,7 +407,7 @@ NOTES
         printf 'should_publish=true\n' >>"${GITHUB_OUTPUT}"
         printf 'tag=%s\n' "${tag}" >>"${GITHUB_OUTPUT}"
     fi
-    log "wrote ${DIST_DIR}/${base}.apk, tag ${tag}"
+    log "wrote dist/DeskClock-legacy-${version_name}.apk and dist/DeskClock-standalone-${version_name}.apk, tag ${tag}"
 }
 
 main "$@"
