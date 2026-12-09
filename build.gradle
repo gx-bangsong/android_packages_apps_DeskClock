@@ -17,6 +17,20 @@ plugins {
 // by accident.
 // ---------------------------------------------------------------------------
 
+// Install identities. "legacy" is the existing release identity and its update path, and is the
+// default. "standalone" is a second install whose package name is independent of AOSP/LineageOS.
+// Choose with -Pdistribution=<name>. The set is closed: any other value fails the configuration.
+// Only the install identity changes; the source namespace and class names stay the same.
+def distributionIds = [
+    legacy    : "com.android.deskclock",
+    standalone: "io.github.gxbangsong.gkuiclock",
+]
+def distributionName = providers.gradleProperty("distribution").getOrElse("legacy")
+if (!distributionIds.containsKey(distributionName)) {
+    throw new GradleException("Unknown -Pdistribution=${distributionName}. Use one of: ${distributionIds.keySet().join(', ')}.")
+}
+def releaseApplicationId = distributionIds[distributionName]
+
 // CI runners set CI=true; scripts/ci-build.sh enforces it for release builds.
 def isCi = System.getenv("CI") == "true"
 
@@ -68,7 +82,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId "com.android.deskclock"
+        applicationId releaseApplicationId
         minSdkVersion 27
         targetSdkVersion 34
         versionCode appVersionCode
@@ -125,6 +139,33 @@ android {
 
     lint {
         lintConfig = file("lint.xml")
+    }
+}
+
+// APK file names. "legacy" keeps the existing names, which CI and alarm-test read. Any other
+// distribution is renamed right after packaging, so its file name differs from the legacy one.
+// Build legacy first and keep its APKs, because the standalone build writes the same output path.
+def apkOutputs = layout.buildDirectory
+if (distributionName != "legacy") {
+    afterEvaluate {
+        ["debug", "release"].each { type ->
+            def capType = type.substring(0, 1).toUpperCase() + type.substring(1)
+            tasks.named("package" + capType) {
+                doLast {
+                    def dir = apkOutputs.dir("outputs/apk/" + type).get().asFile
+                    def source = ["DeskClock-" + type + ".apk", "DeskClock-" + type + "-unsigned.apk"]
+                        .collect { name -> new File(dir, name) }
+                        .find { file -> file.isFile() }
+                    if (source != null) {
+                        def target = new File(dir, "DeskClock-" + distributionName + "-" + type + ".apk")
+                        target.delete()
+                        if (!source.renameTo(target)) {
+                            throw new GradleException("Could not rename " + source.name + " to " + target.name)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,18 +1,22 @@
 # Release workflow
 
-This repository builds and publishes release APKs automatically. The logic lives in
-`scripts/ci-build.sh`; `.github/workflows/release.yml` only checks out, sets up the toolchain,
-and calls the script. Nothing here changes app functionality.
+This repository builds and publishes two release APKs (`legacy` and `standalone`) automatically.
+The logic lives in `scripts/ci-build.sh`; `.github/workflows/release.yml` only checks out, sets
+up the toolchain, and calls the script. See `docs/DISTRIBUTION.md` for package identity details.
 
 ## What happens automatically
 
 A push to `lineage-23.2` or `arena/019fe59a-android-packages-apps-deskcloc` (or a manual
-**Actions → release → Run workflow**) builds `assembleRelease` and publishes a GitHub Release with:
+**Actions → release → Run workflow**) builds both `legacy` and `standalone` `assembleRelease` APKs
+and publishes one GitHub Release with:
 
-- `DeskClock-<versionName>.apk` — the signed release APK
-- `DeskClock-<versionName>.apk.sha256` — its SHA-256 checksum
-- `build-info.json` — `applicationId`, `versionCode`, `versionName`, `signer_sha256`,
-  `apk_sha256`, `apk`, `commit`, `source_url` (read by GKUI-Pack; keep the field names stable)
+- `DeskClock-legacy-<versionName>.apk` — `com.android.deskclock`
+- `DeskClock-legacy-<versionName>.apk.sha256`
+- `DeskClock-standalone-<versionName>.apk` — `io.github.gxbangsong.gkuiclock`
+- `DeskClock-standalone-<versionName>.apk.sha256`
+- `build-info-legacy.json` — metadata for `legacy` (`applicationId`, `versionCode`, `versionName`,
+  `signer_sha256`, `apk_sha256`, `apk`, `commit`, `source_url`)
+- `build-info-standalone.json` — metadata for `standalone` (same fields)
 
 The release tag is `v<versionName>` and points at the exact commit that was built.
 When `RELEASE_NOTES.md` exists at the repository root, its contents are prepended to
@@ -57,31 +61,34 @@ Actions release workflow does **not** read a keystore path from secrets; it deco
 
 - **CI**: `scripts/ci-build.sh` fails immediately when the effective `KEYSTORE_BASE64`,
   `KEYSTORE_PASS`, `KEY_ALIAS`, or `KEY_PASS` is missing; `build.gradle` additionally refuses
-  any release packaging task without a complete signing environment. The workflow supplies the
-  effective `KEYSTORE_BASE64` from `secrets.KEYSTORE_BASE64`, falling back to
-  `secrets.KEYSTORE_FILE` (base64 contents) when needed. A release is never silently skipped.
+  any release packaging task without a complete signing environment. Both `legacy` and
+  `standalone` release APKs are signed with the same release key.
 - **Local**: `./gradlew assembleRelease` without the signing environment falls back to the
   **debug key** and prints a prominent warning ("Do not distribute it"). `assembleDebug` is
   never affected.
 
 ### Gates (all must pass before anything is published)
 
-1. **Package identity** — `aapt2 dump badging`: applicationId must be exactly
-   `com.android.deskclock`, without a `.dev`/`.debug` suffix; the APK must not be debuggable;
-   versionCode must be numeric; versionName non-empty.
-2. **Signer fingerprint** — `apksigner verify --print-certs`: exactly one signer, and its
-   SHA-256 certificate fingerprint must match `release-signer.sha256` in the repository root.
-   A different key fails the release.
+1. **Package identity & provider isolation** — `aapt2 dump badging` & `xmltree`:
+   - `legacy` must be exactly `com.android.deskclock` with authority `com.android.deskclock`.
+   - `standalone` must be exactly `io.github.gxbangsong.gkuiclock` with authority
+     `io.github.gxbangsong.gkuiclock` (never `com.android.deskclock`).
+   - Neither APK may carry `.dev`/`.debug` or be debuggable; both must agree on `versionCode`
+     and `versionName`.
+2. **Signer fingerprint** — `apksigner verify --print-certs`: exactly one signer for each APK,
+   and its SHA-256 certificate fingerprint must match `release-signer.sha256` in the repository
+   root. A different key fails the release.
 3. **Monotonic versionCode** — the new versionCode must be greater than the `versionCode` in
-   the most recent GitHub Release's `build-info.json` (skipped when there is no previous
-   release or it has no `build-info.json`).
+   the most recent GitHub Release's `build-info*.json` (`build-info.json`,
+   `build-info-standalone.json`, or `build-info-legacy.json`; skipped when there is no previous
+   release or it has none of those files).
 4. **Tag uniqueness** — `v<versionName>` must not already exist.
 5. **Clean tree** — the build must not have modified any tracked file.
 
 ## Owner checklist (manual, one-time)
 
-1. **Create the release keystore** (or reuse the GKUI release key used by GKUICalculator /
-   GKUICalendar — same fingerprint):
+1. **Create the release keystore** (or reuse the GKUI release key used by GKUIRecorder /
+   GKUICalculator / GKUICalendar — same fingerprint):
    ```sh
    keytool -genkeypair -v -keystore release.jks -alias gkui-release \
      -keyalg RSA -keysize 4096 -validity 10000
@@ -95,7 +102,7 @@ Actions release workflow does **not** read a keystore path from secrets; it deco
    back to it for compatibility, but you should create `KEYSTORE_BASE64` and leave the fallback
    unused.
 3. **Check `release-signer.sha256`** in the repository root. It currently contains the GKUI
-   release-key fingerprint used by GKUICalculator and GKUICalendar:
+   release-key fingerprint used by GKUIRecorder, GKUICalculator, and GKUICalendar:
    `2eaa964c9eae1ee70e131a6ca5f8f06d7c1c152a037cac33d01f585c758f214a`.
    - If you sign with that key, nothing to do.
    - If you use a **different** key, the first release run fails at the signer gate and prints
@@ -104,7 +111,7 @@ Actions release workflow does **not** read a keystore path from secrets; it deco
 4. **Run the workflow** — merge a change into `lineage-23.2` or
    `arena/019fe59a-android-packages-apps-deskcloc` (non-docs), or
    Actions → release → Run workflow. Watch the run; on success the release with tag
-   `v<yyyyMMdd>.<commit-count>` appears with the three assets listed above.
+   `v<yyyyMMdd>.<commit-count>` appears with the six assets listed above.
 
 ## Failure modes and what they mean
 
@@ -122,8 +129,11 @@ Actions release workflow does **not** read a keystore path from secrets; it deco
 ```sh
 KEYSTORE_FILE=/path/release.jks KEYSTORE_PASS=... KEY_ALIAS=gkui-release KEY_PASS=... \
   ./gradlew assembleRelease
+KEYSTORE_FILE=/path/release.jks KEYSTORE_PASS=... KEY_ALIAS=gkui-release KEY_PASS=... \
+  ./gradlew -Pdistribution=standalone assembleRelease
 ```
 
-Without those variables the build is signed with the debug key and warns. The APK lands in
-`build/outputs/apk/release/DeskClock-release.apk`. Nothing is published locally; releases only
-come from the workflow.
+Without those variables the build is signed with the debug key and warns. The APKs land in
+`build/outputs/apk/release/DeskClock-release.apk` and
+`build/outputs/apk/release/DeskClock-standalone-release.apk`. Nothing is published locally;
+releases only come from the workflow.
